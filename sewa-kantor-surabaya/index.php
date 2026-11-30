@@ -126,49 +126,60 @@ include dirname(dirname(__FILE__)) . '/inc/components/hero.php';
     ];
     include dirname(dirname(__FILE__)) . '/inc/components/pricing_cards.php';
     ?>
-    <div class="container" style="padding-bottom: 60px;">
-        <div class="seo-compare-wrap" style="margin-top: -20px;">
-            <div class="seo-compare-head">
-                <h3>Perbandingan Tipe Private Office <?php echo sanitize($po_city_label); ?></h3>
-                <p>Seluruh unit siap pakai (fully furnished) di <?php echo sanitize($po_branch_name); ?> termasuk WiFi fiber 100 Mbps, resepsionis, listrik, AC &amp; bebas IPL.</p>
+    <div class="container" style="padding-bottom: 40px;">
+        <details class="seo-compare-details" style="margin-top: -12px;">
+            <summary class="seo-compare-summary">
+                <span class="seo-compare-summary-left">
+                    <span class="seo-compare-summary-icon" aria-hidden="true"><i class="bi bi-table"></i></span>
+                    <span>
+                        <span class="seo-compare-summary-title">Perbandingan Tipe Private Office <?php echo sanitize($po_city_label); ?></span>
+                        <span class="seo-compare-summary-sub">Bandingkan kapasitas, luas ruang &amp; tarif bulanan/tahunan di <?php echo sanitize($po_branch_name); ?></span>
+                    </span>
+                </span>
+                <span class="seo-compare-summary-cta">
+                    <span class="seo-compare-cta-txt">Lihat Tabel</span>
+                    <i class="bi bi-chevron-down seo-compare-chevron" aria-hidden="true"></i>
+                </span>
+            </summary>
+            <div class="seo-compare-body">
+                <div class="seo-compare-scroll">
+                    <table class="seo-compare-table">
+                        <thead>
+                            <tr>
+                                <th>Tipe Ruangan</th>
+                                <th>Kapasitas</th>
+                                <th>Luas Ruang</th>
+                                <th>Sewa Bulanan</th>
+                                <th>Sewa Tahunan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Private Office Small</strong></td>
+                                <td>2 orang</td>
+                                <td>6 m&sup2;</td>
+                                <td class="seo-compare-price">Rp 4.000.000 / bln</td>
+                                <td class="seo-compare-price">Rp 48.000.000 / thn</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Private Office Medium</strong><span class="seo-compare-badge">Populer</span></td>
+                                <td>4–5 orang</td>
+                                <td>10 – 12 m&sup2;</td>
+                                <td class="seo-compare-price">Rp 5.500.000 / bln</td>
+                                <td class="seo-compare-price">Rp 66.000.000 / thn</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Private Office Corporate</strong></td>
+                                <td>5–6 orang</td>
+                                <td>14 – 16 m&sup2;</td>
+                                <td class="seo-compare-price">Rp 6.000.000 / bln</td>
+                                <td class="seo-compare-price">Rp 72.000.000 / thn</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
-            <div class="seo-compare-scroll">
-                <table class="seo-compare-table">
-                    <thead>
-                        <tr>
-                            <th>Tipe Ruangan</th>
-                            <th>Kapasitas</th>
-                            <th>Luas Ruang</th>
-                            <th>Sewa Bulanan</th>
-                            <th>Sewa Tahunan</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td><strong>Private Office Small</strong></td>
-                            <td>2 orang</td>
-                            <td>6 m&sup2;</td>
-                            <td>Rp 4.000.000 / bln</td>
-                            <td>Rp 48.000.000 / thn</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Private Office Medium</strong></td>
-                            <td>4–5 orang</td>
-                            <td>10 – 12 m&sup2;</td>
-                            <td>Rp 5.500.000 / bln</td>
-                            <td>Rp 66.000.000 / thn</td>
-                        </tr>
-                        <tr>
-                            <td><strong>Private Office Corporate</strong></td>
-                            <td>5–6 orang</td>
-                            <td>14 – 16 m&sup2;</td>
-                            <td>Rp 6.000.000 / bln</td>
-                            <td>Rp 72.000.000 / thn</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        </details>
     </div>
 </div>
 

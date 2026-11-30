@@ -126,6 +126,61 @@ include dirname(dirname(__FILE__)) . '/inc/components/hero.php';
     ];
     include dirname(dirname(__FILE__)) . '/inc/components/pricing_cards.php';
     ?>
+    <div class="container" style="padding-bottom: 36px;">
+        <details class="seo-compare-details" style="margin-top: 0;">
+            <summary class="seo-compare-summary">
+                <span class="seo-compare-summary-left">
+                    <span class="seo-compare-summary-icon" aria-hidden="true"><i class="bi bi-table"></i></span>
+                    <span>
+                        <span class="seo-compare-summary-title">Perbandingan Paket Coworking Space <?php echo sanitize($cs_city_label ?? 'Surabaya'); ?></span>
+                        <span class="seo-compare-summary-sub">Bandingkan tarif per jam, harian &amp; bulanan lengkap fasilitas WiFi fiber 100 Mbps</span>
+                    </span>
+                </span>
+                <span class="seo-compare-summary-cta">
+                    <span class="seo-compare-cta-txt">Lihat Tabel</span>
+                    <i class="bi bi-chevron-down seo-compare-chevron" aria-hidden="true"></i>
+                </span>
+            </summary>
+            <div class="seo-compare-body">
+                <div class="seo-compare-scroll">
+                    <table class="seo-compare-table">
+                        <thead>
+                            <tr>
+                                <th>Paket Coworking</th>
+                                <th>Tarif</th>
+                                <th>Durasi Akses</th>
+                                <th>Fasilitas Utama</th>
+                                <th>Cocok Untuk</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Coworking Hours</strong></td>
+                                <td class="seo-compare-price">Rp 10.000 / pax/jam</td>
+                                <td>Fleksibel per jam</td>
+                                <td>Hot-desk, WiFi 100 Mbps, free air/kopi</td>
+                                <td>Kerja singkat, online meeting, WFA cepat</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Coworking Daily</strong><span class="seo-compare-badge">Populer</span></td>
+                                <td class="seo-compare-price">Rp 45.000 / pax/hari</td>
+                                <td>Harian (jam operasional)</td>
+                                <td>Hot-desk seharian, WiFi fiber, free kopi/teh</td>
+                                <td>Freelancer, remote worker, kunjungan bisnis</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Coworking Monthly</strong></td>
+                                <td class="seo-compare-price">Rp 750.000 / pax/bulan</td>
+                                <td>Bulanan penuh</td>
+                                <td>Akses rutin tiap hari kerja, WiFi, lounge</td>
+                                <td>Startup awal, pekerja remote &amp; konsultan</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </details>
+    </div>
 </div>
 
 <!-- Per-city local branch address, map & advantages -->

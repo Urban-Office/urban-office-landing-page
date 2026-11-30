@@ -287,43 +287,55 @@ include dirname(dirname(__FILE__)) . '/inc/components/hero.php';
             <?php endforeach; ?>
         </div>
 
-        <!-- GEO Comparison Table for Active Branch Virtual Office Packages -->
-        <div class="seo-compare-wrap">
-            <div class="seo-compare-head">
-                <h3>Perbandingan Paket Virtual Office <?php echo sanitize($vo_branch_public); ?></h3>
-                <p>Semua paket mencakup alamat bisnis resmi untuk domisili PT/CV (Non-PKP), penerimaan surat/paket &amp; notifikasi WhatsApp real-time.</p>
+        <!-- Collapsible GEO Comparison Table for Active Branch Virtual Office Packages -->
+        <details class="seo-compare-details">
+            <summary class="seo-compare-summary">
+                <span class="seo-compare-summary-left">
+                    <span class="seo-compare-summary-icon" aria-hidden="true"><i class="bi bi-table"></i></span>
+                    <span>
+                        <span class="seo-compare-summary-title">Perbandingan Paket Virtual Office <?php echo sanitize($vo_branch_public); ?></span>
+                        <span class="seo-compare-summary-sub">Bandingkan tarif, kuota meeting room &amp; fasilitas seluruh paket VO resmi (Non-PKP)</span>
+                    </span>
+                </span>
+                <span class="seo-compare-summary-cta">
+                    <span class="seo-compare-cta-txt">Lihat Tabel</span>
+                    <i class="bi bi-chevron-down seo-compare-chevron" aria-hidden="true"></i>
+                </span>
+            </summary>
+            <div class="seo-compare-body">
+                <div class="seo-compare-scroll">
+                    <table class="seo-compare-table">
+                        <thead>
+                            <tr>
+                                <th>Paket</th>
+                                <th>Tarif</th>
+                                <th>Kuota Meeting Room</th>
+                                <th>Telepon Bersama</th>
+                                <th>Cocok Untuk</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($vo_tiers as $vo_row):
+                                $vo_r_name = (string)($vo_row['name'] ?? '');
+                                $vo_r_low  = strtolower($vo_r_name);
+                                $vo_r_pop  = !empty($vo_row['popular']);
+                                $vo_r_meet = strpos($vo_r_low, 'priority') !== false ? '8 jam / bulan + Coworking' : (strpos($vo_r_low, 'luxury') !== false ? '6 jam / bulan' : (strpos($vo_r_low, 'starter') !== false ? '4 jam / bulan' : 'Diskon sewa member'));
+                                $vo_r_tel  = (strpos($vo_r_low, 'luxury') !== false || strpos($vo_r_low, 'priority') !== false) ? 'Termasuk' : 'Tidak';
+                                $vo_r_fit  = strpos($vo_r_low, 'priority') !== false ? 'Perusahaan mapan (+ gratis website)' : (strpos($vo_r_low, 'luxury') !== false ? 'Bisnis bertumbuh & meeting rutin' : (strpos($vo_r_low, 'starter') !== false ? 'PT/CV baru & pengurusan NIB/NPWP' : 'UMKM fokus alamat legal hemat'));
+                            ?>
+                            <tr>
+                                <td><strong><?php echo sanitize($vo_r_name); ?></strong><?php if ($vo_r_pop): ?><span class="seo-compare-badge">Populer</span><?php endif; ?></td>
+                                <td class="seo-compare-price">Rp <?php echo sanitize((string)($vo_row['price'] ?? '')); ?> / <?php echo sanitize((string)($vo_row['period'] ?? 'hari')); ?>*</td>
+                                <td><?php echo sanitize($vo_r_meet); ?></td>
+                                <td><?php echo sanitize($vo_r_tel); ?></td>
+                                <td><?php echo sanitize($vo_r_fit); ?></td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
             </div>
-            <div class="seo-compare-scroll">
-                <table class="seo-compare-table">
-                    <thead>
-                        <tr>
-                            <th>Paket</th>
-                            <th>Tarif</th>
-                            <th>Kuota Meeting Room</th>
-                            <th>Telepon Bersama</th>
-                            <th>Cocok Untuk</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($vo_tiers as $vo_row):
-                            $vo_r_name = (string)($vo_row['name'] ?? '');
-                            $vo_r_low  = strtolower($vo_r_name);
-                            $vo_r_meet = strpos($vo_r_low, 'priority') !== false ? '8 jam / bulan + Coworking' : (strpos($vo_r_low, 'luxury') !== false ? '6 jam / bulan' : (strpos($vo_r_low, 'starter') !== false ? '4 jam / bulan' : 'Diskon sewa member'));
-                            $vo_r_tel  = (strpos($vo_r_low, 'luxury') !== false || strpos($vo_r_low, 'priority') !== false) ? 'Termasuk' : 'Tidak';
-                            $vo_r_fit  = strpos($vo_r_low, 'priority') !== false ? 'Perusahaan mapan (+ gratis website)' : (strpos($vo_r_low, 'luxury') !== false ? 'Bisnis bertumbuh & meeting rutin' : (strpos($vo_r_low, 'starter') !== false ? 'PT/CV baru & pengurusan NIB/NPWP' : 'UMKM fokus alamat legal hemat'));
-                        ?>
-                        <tr>
-                            <td><strong><?php echo sanitize($vo_r_name); ?></strong></td>
-                            <td>Rp <?php echo sanitize((string)($vo_row['price'] ?? '')); ?> / <?php echo sanitize((string)($vo_row['period'] ?? 'hari')); ?>*</td>
-                            <td><?php echo sanitize($vo_r_meet); ?></td>
-                            <td><?php echo sanitize($vo_r_tel); ?></td>
-                            <td><?php echo sanitize($vo_r_fit); ?></td>
-                        </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        </details>
     </div>
 </section>
 <!-- Benefits + Branch Advantages (two-column: "Keuntungan" image slider LEFT, per-branch

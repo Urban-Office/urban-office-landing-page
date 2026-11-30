@@ -111,6 +111,54 @@ include dirname(dirname(__FILE__)) . '/inc/components/hero.php';
     ];
     include dirname(dirname(__FILE__)) . '/inc/components/pricing_cards.php';
     ?>
+    <div class="container" style="padding-bottom: 36px;">
+        <details class="seo-compare-details" style="margin-top: 0;">
+            <summary class="seo-compare-summary">
+                <span class="seo-compare-summary-left">
+                    <span class="seo-compare-summary-icon" aria-hidden="true"><i class="bi bi-table"></i></span>
+                    <span>
+                        <span class="seo-compare-summary-title">Perbandingan Paket Event Space <?php echo sanitize($es_city_label ?? 'Surabaya'); ?></span>
+                        <span class="seo-compare-summary-sub">Bandingkan paket Half-Day (4 jam) &amp; Full-Day (8 jam) untuk kapasitas 30–80 pax</span>
+                    </span>
+                </span>
+                <span class="seo-compare-summary-cta">
+                    <span class="seo-compare-cta-txt">Lihat Tabel</span>
+                    <i class="bi bi-chevron-down seo-compare-chevron" aria-hidden="true"></i>
+                </span>
+            </summary>
+            <div class="seo-compare-body">
+                <div class="seo-compare-scroll">
+                    <table class="seo-compare-table">
+                        <thead>
+                            <tr>
+                                <th>Paket Event Space</th>
+                                <th>Tarif</th>
+                                <th>Durasi</th>
+                                <th>Kapasitas</th>
+                                <th>Cocok Untuk</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Event Space Half-Day</strong></td>
+                                <td class="seo-compare-price">Rp 45.000 / pax</td>
+                                <td>4 jam</td>
+                                <td>30 – 80 orang</td>
+                                <td>Seminar, workshop, peluncuran produk, presentasi</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Event Space Full-Day</strong><span class="seo-compare-badge">Populer</span></td>
+                                <td class="seo-compare-price">Rp 90.000 / pax</td>
+                                <td>8 jam</td>
+                                <td>30 – 80 orang</td>
+                                <td>Pelatihan seharian, gathering perusahaan, konferensi</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </details>
+    </div>
 </div>
 
 <!-- Per-city local branch address, map & advantages -->

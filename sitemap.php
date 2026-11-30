@@ -82,8 +82,15 @@ try {
         echo "\t</url>\n";
     }
 
-    // 3. Add Categories
-    $categories = Database::fetchAll("SELECT slug FROM categories");
+    // 3. Add Categories with >= 3 published posts (excludes thin/typo categories which are noindex)
+    $categories = Database::fetchAll(
+        "SELECT c.slug, COUNT(p.id) AS post_count
+         FROM categories c
+         JOIN post_categories pc ON c.id = pc.category_id
+         JOIN posts p ON p.id = pc.post_id AND p.status = 'published'
+         GROUP BY c.id, c.slug
+         HAVING post_count >= 3"
+    );
     foreach ($categories as $cat) {
         $url = BASE_URL . 'category/' . $cat['slug'] . '/';
         $emit_url($url, null, 'weekly', '0.4');
@@ -94,10 +101,16 @@ try {
     //    so submitting them would only create crawl-budget waste / index bloat.
     //    Categories above remain indexable as the primary taxonomy.
 
-    // 5. Per-city service landing pages (Private Office, Meeting Room, Coworking, Event Space).
+    // 5. Branch detail pages (/lokasi-urban-office/{slug}/) + per-city service landing pages.
     //    $emit_url automatically deduplicates against any rows already present in the `pages` table.
     require_once __DIR__ . '/inc/locations_data.php';
     if (isset($locations_db) && is_array($locations_db)) {
+        foreach ($locations_db as $loc_key => $loc_branch) {
+            if (!is_public_location($loc_branch)) {
+                continue;
+            }
+            $emit_url(BASE_URL . 'lokasi-urban-office/' . $loc_key . '/', null, 'weekly', '0.8');
+        }
         $sitemap_service_bases = [
             'private-office' => 'sewa-kantor',
             'meeting-room'   => 'meeting-room',

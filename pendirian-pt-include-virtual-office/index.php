@@ -988,6 +988,45 @@ require_once dirname(dirname(__FILE__)) . '/inc/header.php';
             }
             ?>
         </div>
+
+        <!-- Collapsible GEO Comparison Table: Pendirian PT + Virtual Office -->
+        <details class="seo-compare-details">
+            <summary class="seo-compare-summary">
+                <span class="seo-compare-summary-left">
+                    <span class="seo-compare-summary-icon" aria-hidden="true"><i class="bi bi-table"></i></span>
+                    <span>
+                        <span class="seo-compare-summary-title">Ringkasan Tarif Pendirian PT &amp; Bundling Virtual Office</span>
+                        <span class="seo-compare-summary-sub">Bandingkan semua paket jasa PT Badan Usaha &amp; bundling Virtual Office 1 tahun</span>
+                    </span>
+                </span>
+                <span class="seo-compare-summary-cta">
+                    <span class="seo-compare-cta-txt">Lihat Tabel</span>
+                    <i class="bi bi-chevron-down seo-compare-chevron" aria-hidden="true"></i>
+                </span>
+            </summary>
+            <div class="seo-compare-body">
+                <div class="seo-compare-scroll">
+                    <table class="seo-compare-table">
+                        <thead>
+                            <tr>
+                                <th>Paket Pendirian PT</th>
+                                <th>Tarif</th>
+                                <th>Virtual Office (1 Thn)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach (array_merge($bundling_packages, $jasa_packages) as $gpkg): ?>
+                            <tr>
+                                <td><strong><?php echo sanitize((string)($gpkg['name'] ?? '')); ?></strong></td>
+                                <td class="seo-compare-price">Rp <?php echo sanitize((string)($gpkg['price'] ?? '')); ?></td>
+                                <td><?php echo stripos((string)($gpkg['name'] ?? ''), 'VO') !== false ? 'Termasuk Virtual Office 1 Tahun' : 'Jasa Legalitas Saja'; ?></td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </details>
     </div>
 </section>
 

@@ -1369,6 +1369,69 @@ require_once dirname(dirname(__FILE__)) . '/inc/header.php';
             </div>
 
         </div>
+
+        <!-- Collapsible GEO Comparison Table: Pajak & Akunting Packages -->
+        <details class="seo-compare-details">
+            <summary class="seo-compare-summary">
+                <span class="seo-compare-summary-left">
+                    <span class="seo-compare-summary-icon" aria-hidden="true"><i class="bi bi-table"></i></span>
+                    <span>
+                        <span class="seo-compare-summary-title">Perbandingan Paket Jasa Pajak &amp; Akunting Urban Office</span>
+                        <span class="seo-compare-summary-sub">Bandingkan tarif &amp; cakupan seluruh paket perpajakan dan pembukuan (dilindungi NDA)</span>
+                    </span>
+                </span>
+                <span class="seo-compare-summary-cta">
+                    <span class="seo-compare-cta-txt">Lihat Tabel</span>
+                    <i class="bi bi-chevron-down seo-compare-chevron" aria-hidden="true"></i>
+                </span>
+            </summary>
+            <div class="seo-compare-body">
+                <div class="seo-compare-scroll">
+                    <table class="seo-compare-table">
+                        <thead>
+                            <tr>
+                                <th>Paket Layanan</th>
+                                <th>Tarif Mulai</th>
+                                <th>Cakupan Utama</th>
+                                <th>Cocok Untuk</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Jasa Konsultan Pajak</strong></td>
+                                <td class="seo-compare-price">Rp 399.000</td>
+                                <td>Konsultasi &amp; asistensi pelaporan SPT</td>
+                                <td>UMKM &amp; perusahaan butuh review pajak cepat</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Paket Pintar Pajak</strong></td>
+                                <td class="seo-compare-price">Rp 5.470.000</td>
+                                <td>Pembukuan rutin &amp; pelaporan SPT Masa</td>
+                                <td>PT/CV berkembang Non-PKP</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Paket Tuntas Pajak</strong><span class="seo-compare-badge">Populer</span></td>
+                                <td class="seo-compare-price">Rp 11.910.000</td>
+                                <td>Pembukuan bulanan, SPT Masa &amp; SPT Tahunan</td>
+                                <td>Perusahaan aktif dengan transaksi rutin</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Paket Lengkap Pajak</strong></td>
+                                <td class="seo-compare-price">Rp 13.760.000</td>
+                                <td>Akunting penuh, rekonsiliasi fiskal, PPN &amp; SPT</td>
+                                <td>Perusahaan PKP &amp; multi-divisi</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Pembuatan PKP</strong></td>
+                                <td class="seo-compare-price">Rp 700.000</td>
+                                <td>Pengukuhan PKP ke KPP, aktivasi e-Faktur &amp; survei</td>
+                                <td>Badan usaha yang mulai menerbitkan faktur PPN</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </details>
     </div>
 </section>
 

@@ -61,6 +61,54 @@ include dirname(dirname(__FILE__)) . '/inc/components/hero.php';
     ];
     include dirname(dirname(__FILE__)) . '/inc/components/pricing_cards.php';
     ?>
+    <div class="container" style="padding-bottom: 36px;">
+        <details class="seo-compare-details" style="margin-top: 0;">
+            <summary class="seo-compare-summary">
+                <span class="seo-compare-summary-left">
+                    <span class="seo-compare-summary-icon" aria-hidden="true"><i class="bi bi-table"></i></span>
+                    <span>
+                        <span class="seo-compare-summary-title">Ringkasan Paket Sharing Room Office Surabaya</span>
+                        <span class="seo-compare-summary-sub">Bandingkan skema bulanan &amp; tahunan untuk meja dedicated 1 pax bebas biaya listrik/IPL</span>
+                    </span>
+                </span>
+                <span class="seo-compare-summary-cta">
+                    <span class="seo-compare-cta-txt">Lihat Tabel</span>
+                    <i class="bi bi-chevron-down seo-compare-chevron" aria-hidden="true"></i>
+                </span>
+            </summary>
+            <div class="seo-compare-body">
+                <div class="seo-compare-scroll">
+                    <table class="seo-compare-table">
+                        <thead>
+                            <tr>
+                                <th>Skema Sewa</th>
+                                <th>Tarif</th>
+                                <th>Unit</th>
+                                <th>Fasilitas Termasuk</th>
+                                <th>Cocok Untuk</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Sharing Desk Bulanan</strong></td>
+                                <td class="seo-compare-price">Rp 1.000.000 / bulan</td>
+                                <td>1 meja dedicated (1 pax)</td>
+                                <td>WiFi fiber, listrik, AC, resepsionis, pantry</td>
+                                <td>Tim kecil 1–3 orang &amp; startup fleksibel</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Sharing Desk Tahunan</strong></td>
+                                <td class="seo-compare-price">Rp 12.000.000 / tahun</td>
+                                <td>1 meja dedicated (1 pax)</td>
+                                <td>Semua fasilitas + kepastian ruang jangka panjang</td>
+                                <td>Operasional rutin kantor cabang hemat biaya</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </details>
+    </div>
 </div>
 
 <!-- Features Component -->

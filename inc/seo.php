@@ -14,6 +14,36 @@ if (basename($_SERVER['SCRIPT_FILENAME']) === 'seo.php') {
 }
 
 /**
+ * Extracts FAQ pairs (<h3>Question</h3> + <p>Answer</p>) after an FAQ <h2>
+ * in blog article HTML so generated articles automatically emit FAQPage JSON-LD.
+ */
+function seo_extract_faq_from_html(string $html): ?array {
+    if ($html === '' || stripos($html, '<h3') === false) {
+        return null;
+    }
+    if (!preg_match('/<h2[^>]*>[^<]*(?:Pertanyaan|FAQ|Tanya\s*Jawab)[^<]*<\/h2>([\s\S]*)$/iu', $html, $m)) {
+        return null;
+    }
+    $tail = $m[1];
+    // Stop at any subsequent <h2> or end-CTA card
+    if (preg_match('/<h2\b|<div[^>]+class=["\'][^"\']*uo-end-cta/i', $tail, $stop, PREG_OFFSET_CAPTURE)) {
+        $tail = substr($tail, 0, $stop[0][1]);
+    }
+    if (!preg_match_all('/<h3[^>]*>([\s\S]*?)<\/h3>\s*<p[^>]*>([\s\S]*?)<\/p>/iu', $tail, $pairs, PREG_SET_ORDER)) {
+        return null;
+    }
+    $faqs = [];
+    foreach ($pairs as $pair) {
+        $q = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($pair[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        $a = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($pair[2]), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        if ($q !== '' && $a !== '' && mb_strlen($q, 'UTF-8') >= 8 && mb_strlen($a, 'UTF-8') >= 15) {
+            $faqs[] = ['question' => $q, 'answer' => $a];
+        }
+    }
+    return count($faqs) >= 2 ? array_slice($faqs, 0, 8) : null;
+}
+
+/**
  * Retrieve SEO settings for the current page from database
  */
 function get_page_seo(string $slug): array {
@@ -370,7 +400,7 @@ function get_page_seo(string $slug): array {
                     'og_title' => $post['meta_title'] ?: $post['title'],
                     'og_description' => $post['meta_description'] ?: ($post['excerpt'] ?: substr(strip_tags($post['content']), 0, 155)),
                     'og_image' => $post['featured_image'] ? (BASE_URL . $post['featured_image']) : $default_seo['og_image'],
-                    'schema_faq' => null,
+                    'schema_faq' => seo_extract_faq_from_html((string)($post['content'] ?? '')),
                     'is_article' => true,
                     'post_data' => $post,
                     'article_tags' => array_column($article_tags, 'name'),
@@ -472,6 +502,9 @@ function render_seo_tags(string $slug): void {
     if (!empty($GLOBALS['seo_desc_override'])) {
         $seo['meta_description'] = $GLOBALS['seo_desc_override'];
         $seo['og_description'] = $GLOBALS['seo_desc_override'];
+    }
+    if (!empty($GLOBALS['seo_canonical_override'])) {
+        $seo['canonical_url'] = $GLOBALS['seo_canonical_override'];
     }
     if (!empty($seo['og_image']) && function_exists('encode_asset_url')) {
         $seo['og_image'] = encode_asset_url($seo['og_image']);

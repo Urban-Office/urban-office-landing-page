@@ -635,6 +635,64 @@ try {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
     echo "Verified table: page_gsc_queries\n";
 
+    // 17. One-time idempotent cleanup for legacy blog posts with overlong, duplicated, or all-lowercase meta
+    $blogCleanupKey = 'blog_meta_cleanup_2026_11_v1';
+    $blogCleanupDone = Database::fetch("SELECT id FROM settings WHERE name = ?", [$blogCleanupKey]);
+    if (!$blogCleanupDone) {
+        $legacyPosts = Database::fetchAll(
+            "SELECT id, title, meta_title, meta_description FROM posts WHERE status = 'published'"
+        );
+        $fixedCount = 0;
+        $acronyms = ['PT', 'CV', 'PMA', 'VO', 'PKP', 'UMKM', 'NIB', 'OSS', 'SPT', 'WFA', 'CBD', 'SCBD', 'MERR', 'HRD', 'SOP', 'SEO', 'AI'];
+        foreach ($legacyPosts as $lp) {
+            $origMt = trim((string)($lp['meta_title'] ?? ''));
+            $origMd = trim((string)($lp['meta_description'] ?? ''));
+            $mt = $origMt !== '' ? $origMt : trim((string)($lp['title'] ?? ''));
+            $md = $origMd;
+
+            // 1) Collapse duplicated consecutive 2-5 word phrases (e.g. "Harian Di Surabaya Harian Di Surabaya")
+            $mt = preg_replace('/\b([\p{L}\p{N}]+(?:\s+[\p{L}\p{N}]+){1,4})\s+\1\b/iu', '$1', $mt);
+            $mt = preg_replace('/\s{2,}/', ' ', trim($mt));
+
+            // 2) Fix all-lowercase meta_title (e.g. "virtual office surabaya | urban office")
+            if ($mt !== '' && $mt === mb_strtolower($mt, 'UTF-8')) {
+                $mt = mb_convert_case($mt, MB_CASE_TITLE, 'UTF-8');
+                foreach ($acronyms as $ac) {
+                    $mt = preg_replace('/\b' . preg_quote($ac, '/') . '\b/iu', $ac, $mt);
+                }
+            }
+
+            // 3) Trim meta_title > 60 chars cleanly at word boundary (strip redundant trailing "| Urban Office" first if needed)
+            if (mb_strlen($mt, 'UTF-8') > 60) {
+                $noBrand = preg_replace('/\s*\|\s*Urban Office$/iu', '', $mt);
+                if ($noBrand !== $mt && mb_strlen($noBrand, 'UTF-8') >= 35 && mb_strlen($noBrand, 'UTF-8') <= 60) {
+                    $mt = $noBrand;
+                } else {
+                    $cut = mb_substr($noBrand, 0, 60, 'UTF-8');
+                    $sp  = mb_strrpos($cut, ' ', 0, 'UTF-8');
+                    $mt  = rtrim(($sp !== false && $sp >= 35) ? mb_substr($cut, 0, $sp, 'UTF-8') : $cut, " \t\n\r\0\x0B|:-–—,.");
+                }
+            }
+
+            // 4) Trim meta_description > 155 chars cleanly at word boundary
+            if ($md !== '' && mb_strlen($md, 'UTF-8') > 155) {
+                $cut = mb_substr($md, 0, 154, 'UTF-8');
+                $sp  = mb_strrpos($cut, ' ', 0, 'UTF-8');
+                $md  = rtrim(($sp !== false && $sp >= 100) ? mb_substr($cut, 0, $sp, 'UTF-8') : $cut, " \t\n\r\0\x0B|:-–—,") . '.';
+            }
+
+            if ($mt !== $origMt || $md !== $origMd) {
+                Database::query(
+                    "UPDATE posts SET meta_title = ?, meta_description = ?, updated_at = updated_at WHERE id = ?",
+                    [$mt, $md, (int)$lp['id']]
+                );
+                $fixedCount++;
+            }
+        }
+        Database::query("INSERT INTO settings (name, value) VALUES (?, ?)", [$blogCleanupKey, date('Y-m-d H:i:s') . " (fixed={$fixedCount})"]);
+        echo "Applied legacy blog meta cleanup ($blogCleanupKey): updated {$fixedCount} posts.\n";
+    }
+
     echo "Database initialization completed successfully.\n";
 
 } catch (Exception $e) {

@@ -166,6 +166,51 @@ $mr_cta_attrs     = $mr_has_webapp ? ' target="_blank" rel="noopener" data-webap
         <p class="text-center" style="margin-top: 28px; font-size: 0.85rem; color: hsl(var(--clr-text-muted)); max-width: 720px; margin-left: auto; margin-right: auto;">
             <i class="bi bi-check-circle-fill" style="color: hsl(var(--clr-primary));"></i> Semua paket sudah termasuk: multimedia projector, WiFi cepat, wireless mic &amp; sound system. Coffee break (kopi, teh, snack &amp; air mineral) tersedia sesuai paket.
         </p>
+
+        <!-- Collapsible GEO Comparison Table (Tanpa vs Dengan Coffee Break) -->
+        <details class="seo-compare-details">
+            <summary class="seo-compare-summary">
+                <span class="seo-compare-summary-left">
+                    <span class="seo-compare-summary-icon" aria-hidden="true"><i class="bi bi-table"></i></span>
+                    <span>
+                        <span class="seo-compare-summary-title">Ringkasan Tarif Meeting Room <?php echo sanitize($mr_city_label ?? 'Surabaya'); ?> (Tanpa vs Dengan Coffee Break)</span>
+                        <span class="seo-compare-summary-sub">Bandingkan tarif per jam, 4 jam &amp; 8 jam untuk Small Meeting dan Big Meeting sekaligus</span>
+                    </span>
+                </span>
+                <span class="seo-compare-summary-cta">
+                    <span class="seo-compare-cta-txt">Lihat Tabel</span>
+                    <i class="bi bi-chevron-down seo-compare-chevron" aria-hidden="true"></i>
+                </span>
+            </summary>
+            <div class="seo-compare-body">
+                <div class="seo-compare-scroll">
+                    <table class="seo-compare-table">
+                        <thead>
+                            <tr>
+                                <th>Tipe Ruangan</th>
+                                <th>Tanpa Coffee Break</th>
+                                <th>Dengan Coffee Break</th>
+                                <th>Keterangan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Small Meeting</strong></td>
+                                <td class="seo-compare-price">Rp 125.000/jam · Rp 300.000/4j · Rp 550.000/8j</td>
+                                <td class="seo-compare-price">Rp 350.000/4j · Rp 650.000/8j</td>
+                                <td>Tim kecil, wawancara &amp; presentasi klien (+ extra lunch Rp 30.000/pax opsional)</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Big Meeting</strong><span class="seo-compare-badge">Populer</span></td>
+                                <td class="seo-compare-price">Rp 45.000/pax (4j) · Rp 90.000/pax (8j)</td>
+                                <td class="seo-compare-price">Rp 55.000/pax (4j) · Rp 100.000–110.000/pax (8j)</td>
+                                <td>Grup besar, seminar, workshop &amp; rapat direksi (+ overtime Rp 21.000/pax/jam)</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </details>
     </div>
 
     <style>

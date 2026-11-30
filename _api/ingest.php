@@ -49,6 +49,18 @@ $meta_title       = trim((string)($in['meta_title'] ?? ''));
 $meta_description = trim((string)($in['meta_description'] ?? ''));
 $source_url       = api_norm_source((string)($in['source_url'] ?? ''));
 
+// Clamp SERP metadata cleanly at word boundary if LLM overshoots
+if ($meta_title !== '' && mb_strlen($meta_title, 'UTF-8') > 60) {
+    $cut = mb_substr($meta_title, 0, 60, 'UTF-8');
+    $sp  = mb_strrpos($cut, ' ', 0, 'UTF-8');
+    $meta_title = rtrim(($sp !== false && $sp >= 35) ? mb_substr($cut, 0, $sp, 'UTF-8') : $cut, " \t\n\r\0\x0B|:-–—,.");
+}
+if ($meta_description !== '' && mb_strlen($meta_description, 'UTF-8') > 155) {
+    $cut = mb_substr($meta_description, 0, 155, 'UTF-8');
+    $sp  = mb_strrpos($cut, ' ', 0, 'UTF-8');
+    $meta_description = rtrim(($sp !== false && $sp >= 100) ? mb_substr($cut, 0, $sp, 'UTF-8') : $cut, " \t\n\r\0\x0B|:-–—,") . '.';
+}
+
 // Duplicate guard — refuse before spending any work (image download etc.).
 $dupe = api_find_duplicate($source_url, $title);
 if ($dupe) {
@@ -64,10 +76,27 @@ if ($dupe) {
     ]);
 }
 
-// Slug: from provided value or title, then normalised + made unique.
-$slug = trim((string)($in['slug'] ?? ''));
-$slug = api_slugify($slug !== '' ? $slug : $title);
-$slug = api_unique_slug($slug);
+// Anti-cannibalization guard: refuse if the base slug (without -2/-3 suffix) already exists
+$raw_slug  = trim((string)($in['slug'] ?? ''));
+$base_slug = api_slugify($raw_slug !== '' ? $raw_slug : $title);
+$base_slug_clean = preg_replace('/-\d+$/', '', $base_slug);
+$slug_dupe = Database::fetch(
+    "SELECT id, slug, status, title FROM posts WHERE (slug = ? OR slug = ?) AND status != 'rejected' LIMIT 1",
+    [$base_slug, $base_slug_clean]
+);
+if ($slug_dupe) {
+    api_fail(409, 'Duplikat keyword/slug: artikel dengan topik dasar yang sama sudah ada (mencegah kanibalisasi SEO).', [
+        'duplicate'  => true,
+        'matched_by' => 'slug',
+        'post'       => [
+            'id'     => (int)$slug_dupe['id'],
+            'slug'   => $slug_dupe['slug'],
+            'status' => $slug_dupe['status'],
+            'title'  => $slug_dupe['title'],
+        ],
+    ]);
+}
+$slug = api_unique_slug($base_slug);
 
 // Featured image (optional). A failure never blocks the draft.
 $featured_image = null;

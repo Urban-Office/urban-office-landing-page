@@ -3,8 +3,9 @@
  * Urban Office - Blog Category Archives Page
  */
 
-$page_slug = 'blog';
-require_once dirname(dirname(__FILE__)) . '/inc/header.php';
+require_once dirname(dirname(__FILE__)) . '/inc/config.php';
+require_once dirname(dirname(__FILE__)) . '/inc/database.php';
+require_once dirname(dirname(__FILE__)) . '/inc/functions.php';
 
 $cat_slug = isset($_GET['slug']) ? trim($_GET['slug']) : '';
 
@@ -19,11 +20,10 @@ $page = isset($_GET['page']) ? max(1, intval($_GET['page'])) : 1;
 $offset = ($page - 1) * $limit;
 
 try {
-    // Fetch Category details
+    // Fetch Category details before header so SEO tags are unique per category
     $category = Database::fetch("SELECT * FROM categories WHERE slug = ?", [$cat_slug]);
 
     if (!$category) {
-        // Redirect to main blog if not found
         header('Location: ' . BASE_URL . 'blog/');
         exit;
     }
@@ -53,11 +53,28 @@ try {
 } catch (Exception $e) {
     error_log("Failed loading category archives: " . $e->getMessage());
     $posts = [];
-    $category = ['name' => 'Kategori'];
+    $category = ['name' => 'Kategori', 'slug' => $cat_slug];
+    $total_rows = 0;
     $total_pages = 1;
     $categories = [];
     $tags = [];
 }
+
+// Unique per-category SEO Title, Description & Canonical (prevents 17x duplicate /blog/ meta)
+$cat_name_clean = trim((string)($category['name'] ?? 'Kategori'));
+$cat_seo_title = 'Artikel ' . $cat_name_clean . ' | Urban Office';
+if (mb_strlen($cat_seo_title, 'UTF-8') > 60) {
+    $cat_seo_title = mb_substr($cat_name_clean, 0, 44, 'UTF-8') . ' | Urban Office';
+}
+$GLOBALS['seo_title_override'] = $cat_seo_title;
+$GLOBALS['seo_desc_override']  = 'Kumpulan ' . max(1, $total_rows) . ' artikel & panduan ' . $cat_name_clean . ' dari Urban Office. Tips ruang kerja fleksibel, legalitas, dan efisiensi bisnis.';
+$GLOBALS['seo_canonical_override'] = BASE_URL . 'category/' . ($category['slug'] ?? $cat_slug) . '/';
+if ($total_rows < 3 || $page > 1) {
+    $GLOBALS['seo_robots_override'] = 'noindex, follow';
+}
+
+$page_slug = 'blog';
+require_once dirname(dirname(__FILE__)) . '/inc/header.php';
 ?>
 
 <style>
