@@ -20,30 +20,63 @@ if (!empty(DIR_SUBFOLDER)) {
 }
 
 // 1. Check if deep-link promo slug is requested via URL (?promo=slug)
-$promo_query = isset($_GET['promo']) ? trim($_GET['promo']) : '';
+$promo_query = isset($_GET['promo']) ? trim((string)$_GET['promo']) : '';
 $active_popup = null;
 $is_forced_by_url = false;
+$now_wib = date('Y-m-d H:i:s');
+
+// Detect service prefix from executing script for accurate ?lokasi= targeting
+$script_path_norm = strtolower(str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '')));
+$current_service_prefix = '';
+if (strpos($script_path_norm, '/sewa-kantor-surabaya/') !== false) {
+    $current_service_prefix = 'sewa-kantor-';
+} elseif (strpos($script_path_norm, '/meeting-room-surabaya/') !== false) {
+    $current_service_prefix = 'meeting-room-';
+} elseif (strpos($script_path_norm, '/coworking-space-urban-office/') !== false) {
+    $current_service_prefix = 'coworking-space-';
+} elseif (strpos($script_path_norm, '/event-space-55k-perjam-urbanoffice/') !== false) {
+    $current_service_prefix = 'event-space-';
+}
 
 try {
-    if (!empty($promo_query)) {
-        // Direct promo link requested -> fetch specific popup regardless of page target
-        $active_popup = Database::fetch(
-            "SELECT * FROM popups WHERE slug = ? AND status = 1 LIMIT 1",
-            [$promo_query]
-        );
+    if ($promo_query !== '') {
+        // Direct promo link requested -> admins can preview scheduled/draft promos; public must be active & within schedule
+        if (is_admin()) {
+            $active_popup = Database::fetch(
+                "SELECT * FROM popups WHERE slug = ? LIMIT 1",
+                [$promo_query]
+            );
+        } else {
+            $active_popup = Database::fetch(
+                "SELECT * FROM popups
+                 WHERE slug = ? AND status = 1
+                   AND (start_date IS NULL OR start_date <= ?)
+                   AND (end_date IS NULL OR end_date >= ?)
+                 LIMIT 1",
+                [$promo_query, $now_wib, $now_wib]
+            );
+        }
         if ($active_popup) {
             $is_forced_by_url = true;
         }
     }
 
-    // 2. If no direct promo query, query active scheduled popups
+    // 2. If no direct promo query, query active scheduled popups (PHP WIB clock)
+    // Priority: specific > home_only > all, then newest id DESC within each tier
     if (!$active_popup) {
         $candidate_popups = Database::fetchAll(
             "SELECT * FROM popups 
              WHERE status = 1 
-               AND (start_date IS NULL OR start_date <= NOW()) 
-               AND (end_date IS NULL OR end_date >= NOW()) 
-             ORDER BY id DESC"
+               AND (start_date IS NULL OR start_date <= ?) 
+               AND (end_date IS NULL OR end_date >= ?) 
+             ORDER BY
+               CASE display_target
+                   WHEN 'specific' THEN 1
+                   WHEN 'home_only' THEN 2
+                   ELSE 3
+               END ASC,
+               id DESC",
+            [$now_wib, $now_wib]
         );
 
         foreach ($candidate_popups as $p) {
@@ -67,40 +100,41 @@ try {
             // Match Mode: Specific Pages
             if ($target_mode === 'specific') {
                 $target_pages = json_decode($p['target_pages'] ?? '[]', true);
-                if (is_array($target_pages)) {
+                if (is_array($target_pages) && !empty($target_pages)) {
                     // Check direct slug match
-                    if (in_array($cur_slug, $target_pages, true) || in_array($req_path, $target_pages, true)) {
+                    if (($cur_slug !== '' && in_array($cur_slug, $target_pages, true))
+                        || ($req_path !== '' && in_array($req_path, $target_pages, true))) {
                         $active_popup = $p;
                         break;
                     }
-                    // Check virtual office branch slug (e.g. virtual-office-jakarta)
-                    if (!empty($_GET['branch']) && in_array('virtual-office-' . $_GET['branch'], $target_pages, true)) {
+                    // Check blog section & article pages when 'blog' is targeted
+                    if (in_array('blog', $target_pages, true) && ($req_path === 'blog' || strpos($req_path, 'blog/') === 0)) {
                         $active_popup = $p;
                         break;
                     }
-                    // Check per-city workspace services (?lokasi=jakarta / clean URL rewrite)
-                    if (!empty($_GET['lokasi'])) {
-                        $lok_val = strtolower(trim($_GET['lokasi']));
-                        if (
-                            in_array('sewa-kantor-' . $lok_val, $target_pages, true) ||
-                            in_array('meeting-room-' . $lok_val, $target_pages, true) ||
-                            in_array('coworking-space-' . $lok_val, $target_pages, true) ||
-                            in_array('event-space-' . $lok_val, $target_pages, true)
-                        ) {
+                    // Check virtual office branch slug (e.g. virtual-office-jakarta-timur)
+                    if (!empty($_GET['branch']) && in_array('virtual-office-' . strtolower(trim((string)$_GET['branch'])), $target_pages, true)) {
+                        $active_popup = $p;
+                        break;
+                    }
+                    // Check per-city workspace services (?lokasi=jakarta) scoped to the active service only
+                    if (!empty($_GET['lokasi']) && $current_service_prefix !== '') {
+                        $lok_val = strtolower(trim((string)$_GET['lokasi']));
+                        if (in_array($current_service_prefix . $lok_val, $target_pages, true)) {
                             $active_popup = $p;
                             break;
                         }
                     }
                     // Check location detail directory page (/lokasi-urban-office/{slug}/)
                     if (!empty($_GET['slug'])) {
-                        $slug_val = strtolower(trim($_GET['slug']));
+                        $slug_val = strtolower(trim((string)$_GET['slug']));
                         if (in_array($slug_val, $target_pages, true) || in_array('lokasi-' . $slug_val, $target_pages, true)) {
                             $active_popup = $p;
                             break;
                         }
                     }
                     // Check homepage if target_pages has empty string
-                    if (($cur_slug === '' || $req_path === '') && in_array('', $target_pages, true)) {
+                    if (($cur_slug === '' || $req_path === '' || $req_path === 'index.php') && in_array('', $target_pages, true)) {
                         $active_popup = $p;
                         break;
                     }
@@ -140,10 +174,14 @@ if ($p_link_type === 'whatsapp') {
         $p_link_url .= '&text=' . rawurlencode($wa_raw_msg);
     }
 } else {
-    $p_link_url  = !empty($active_popup['target_url']) ? trim((string)$active_popup['target_url']) : get_webapp_home_url();
+    $raw_target_url = !empty($active_popup['target_url']) ? trim((string)$active_popup['target_url']) : get_webapp_home_url();
+    if (!preg_match('#^(/(?!/)|https?://)#i', $raw_target_url)) {
+        $raw_target_url = get_webapp_home_url();
+    }
+    $p_link_url = $raw_target_url;
 }
 $p_freq      = $active_popup['frequency'];
-$p_days      = max(1, (int)$active_popup['frequency_days']);
+$p_days      = ($p_freq === 'daily') ? 1 : max(1, (int)$active_popup['frequency_days']);
 $p_delay     = max(2, (int)$active_popup['delay_seconds']);
 ?>
 <!-- Urban Office Promotional Pop-up Modal Component -->
@@ -158,11 +196,11 @@ $p_delay     = max(2, (int)$active_popup['delay_seconds']);
         <!-- Banner Content -->
         <div class="uo-popup-card">
             <?php if (!empty($p_link_url)): ?>
-                <a href="<?php echo sanitize($p_link_url); ?>" id="uo-popup-banner-link" class="uo-popup-link" target="_blank" rel="noopener" data-link-type="<?php echo sanitize($p_link_type); ?>" data-wa-phone="<?php echo sanitize($wa_num); ?>" data-wa-msg="<?php echo htmlspecialchars($wa_raw_msg, ENT_QUOTES, 'UTF-8'); ?>">
-                    <img src="<?php echo $p_img_url; ?>" alt="<?php echo sanitize($p_alt); ?>" class="uo-popup-img" loading="eager">
+                <a href="<?php echo sanitize($p_link_url); ?>" id="uo-popup-banner-link" class="uo-popup-link" target="_blank" rel="noopener noreferrer" data-link-type="<?php echo sanitize($p_link_type); ?>" data-wa-phone="<?php echo sanitize($wa_num); ?>" data-wa-msg="<?php echo htmlspecialchars($wa_raw_msg, ENT_QUOTES, 'UTF-8'); ?>">
+                    <img src="<?php echo sanitize($p_img_url); ?>" alt="<?php echo sanitize($p_alt); ?>" class="uo-popup-img" loading="eager">
                 </a>
             <?php else: ?>
-                <img src="<?php echo $p_img_url; ?>" alt="<?php echo sanitize($p_alt); ?>" class="uo-popup-img" loading="eager">
+                <img src="<?php echo sanitize($p_img_url); ?>" alt="<?php echo sanitize($p_alt); ?>" class="uo-popup-img" loading="eager">
             <?php endif; ?>
         </div>
     </div>
@@ -352,7 +390,8 @@ $p_delay     = max(2, (int)$active_popup['delay_seconds']);
             if (!lastTimeStr) return true;
             const lastTime = parseInt(lastTimeStr, 10);
             if (isNaN(lastTime)) return true;
-            const gapMs = (config.frequencyDays || 1) * 24 * 60 * 60 * 1000;
+            const gapDays = config.frequency === 'daily' ? 1 : (config.frequencyDays || 1);
+            const gapMs = gapDays * 24 * 60 * 60 * 1000;
             return (Date.now() - lastTime) >= gapMs;
         }
 

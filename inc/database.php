@@ -35,6 +35,8 @@ class Database {
                 $dsn = "mysql:host=" . $host . ";port=" . DB_PORT . ";dbname=" . DB_NAME . ";charset=utf8mb4";
                 try {
                     self::$instance = new PDO($dsn, DB_USER, DB_PASS, $options);
+                    // Sync MySQL session timezone with PHP Asia/Jakarta (WIB, UTC+7)
+                    self::$instance->exec("SET time_zone = '+07:00'");
                     break;
                 } catch (PDOException $e) {
                     $lastException = $e;

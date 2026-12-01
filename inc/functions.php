@@ -272,7 +272,7 @@ function admin_validate_image_upload(array $file, int $max_bytes = 5242880): arr
         return ['ok' => false, 'error' => "Ukuran file maksimal {$mb}MB."];
     }
     $tmp = $file['tmp_name'] ?? '';
-    if ($tmp === '' || !is_file($tmp)) {
+    if ($tmp === '' || !is_file($tmp) || !is_uploaded_file($tmp)) {
         return ['ok' => false, 'error' => 'File sementara tidak valid.'];
     }
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
@@ -286,7 +286,7 @@ function admin_validate_image_upload(array $file, int $max_bytes = 5242880): arr
         'image/webp' => 'webp',
         'image/gif'  => 'gif',
     ];
-    if (!isset($allowed_mimes[$mime])) {
+    if (!isset($allowed_mimes[$mime]) || @getimagesize($tmp) === false) {
         return ['ok' => false, 'error' => 'Format file tidak didukung. Gunakan JPG, PNG, WEBP, atau GIF yang valid.'];
     }
     return ['ok' => true, 'ext' => $allowed_mimes[$mime], 'mime' => $mime];
@@ -550,10 +550,9 @@ function log_activity(?int $user_id, string $action, string $details): void {
  * Saves compiled HTML pages into /cache to bypass MySQL queries on subsequent requests
  */
 function start_page_cache(string $page_key): void {
-    if (DEV_MODE || is_admin() || $_SERVER['REQUEST_METHOD'] !== 'GET' || isset($_GET['lokasi']) || isset($_GET['type']) || isset($_GET['cabang'])) {
-        return; // Bypass cache in dev mode, for admins, on POST, for ?lokasi city variants, or ?type detail
-        // pages. ?type is critical: detail.php reuses page_key 'sewa-kantor-surabaya' for every room, so
-        // without this every detail?type=N (and the index page) would collide on one cache entry.
+    if (DEV_MODE || is_admin() || $_SERVER['REQUEST_METHOD'] !== 'GET' || isset($_GET['lokasi']) || isset($_GET['type']) || isset($_GET['cabang']) || isset($_GET['promo']) || isset($_GET['test_popup'])) {
+        return; // Bypass cache in dev mode, for admins, on POST, for ?lokasi city variants, ?type detail,
+        // or ?promo/?test_popup deep-links so scheduled pop-ups stay fresh and cache dir cannot be flooded.
     }
 
     if (php_sapi_name() !== 'cli' && !headers_sent() && session_status() !== PHP_SESSION_ACTIVE) {
@@ -577,7 +576,7 @@ function start_page_cache(string $page_key): void {
 }
 
 function end_page_cache(string $page_key): void {
-    if (DEV_MODE || is_admin() || $_SERVER['REQUEST_METHOD'] !== 'GET' || isset($_GET['lokasi']) || isset($_GET['type']) || isset($_GET['cabang'])) {
+    if (DEV_MODE || is_admin() || $_SERVER['REQUEST_METHOD'] !== 'GET' || isset($_GET['lokasi']) || isset($_GET['type']) || isset($_GET['cabang']) || isset($_GET['promo']) || isset($_GET['test_popup'])) {
         return;
     }
 

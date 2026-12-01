@@ -5,258 +5,16 @@
  */
 
 require_once __DIR__ . '/auth.php';
-require_once dirname(__DIR__) . '/inc/locations_data.php';
 
 $error = '';
 $success = '';
-$action = $_GET['action'] ?? 'list';
-$id = isset($_GET['id']) ? intval($_GET['id']) : 0;
+$raw_action = (string)($_GET['action'] ?? 'list');
+$action = in_array($raw_action, ['list', 'add', 'edit'], true) ? $raw_action : 'list';
+$id = isset($_GET['id']) ? max(0, intval($_GET['id'])) : 0;
 
-// Helper: Slugify string
-function make_slug(string $text): string {
-    $text = preg_replace('~[^\pL\d]+~u', '-', $text);
-    $text = iconv('utf-8', 'us-ascii//TRANSLIT', $text);
-    $text = preg_replace('~[^-\w]+~', '', $text);
-    $text = trim($text, '-');
-    $text = preg_replace('~-+~', '-', $text);
-    return strtolower($text ?: 'promo-' . time());
-}
-
-// ---------------------------------------------------------------------------
-// POST Handler: Toggle Status
-// ---------------------------------------------------------------------------
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['toggle_status'])) {
-    $token = $_POST['csrf_token'] ?? '';
-    if (!verify_csrf_token($token)) {
-        $error = 'Validasi CSRF token gagal.';
-    } else {
-        $toggle_id = intval($_POST['toggle_id'] ?? 0);
-        try {
-            $cur = Database::fetch("SELECT id, title, status FROM popups WHERE id = ?", [$toggle_id]);
-            if ($cur) {
-                $new_status = $cur['status'] ? 0 : 1;
-                Database::query("UPDATE popups SET status = ? WHERE id = ?", [$new_status, $toggle_id]);
-                log_activity($_SESSION['admin_user_id'], 'popup_toggle', "Toggled status popup #$toggle_id ({$cur['title']}) to " . ($new_status ? 'Active' : 'Inactive'));
-                clear_page_cache();
-                header('Location: ' . BASE_URL . 'admin/popups.php?msg=toggled');
-                exit;
-            }
-        } catch (Exception $e) {
-            $error = admin_friendly_error('Gagal mengubah status pop-up.', $e);
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// POST Handler: Delete Popup
-// ---------------------------------------------------------------------------
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_popup'])) {
-    $token = $_POST['csrf_token'] ?? '';
-    if (!verify_csrf_token($token)) {
-        $error = 'Validasi CSRF token gagal.';
-    } else {
-        $delete_id = intval($_POST['delete_id'] ?? 0);
-        try {
-            $item = Database::fetch("SELECT id, title, image_path FROM popups WHERE id = ?", [$delete_id]);
-            if ($item) {
-                // Safely delete image file only if resolved realpath is inside assets/images/popups/
-                if (!empty($item['image_path'])) {
-                    admin_safe_unlink((string)$item['image_path'], [DIR_ROOT . 'assets/images/popups/']);
-                }
-                Database::query("DELETE FROM popups WHERE id = ?", [$delete_id]);
-                log_activity($_SESSION['admin_user_id'], 'popup_delete', "Deleted popup #$delete_id ({$item['title']})");
-                clear_page_cache();
-                header('Location: ' . BASE_URL . 'admin/popups.php?msg=deleted');
-                exit;
-            }
-        } catch (Exception $e) {
-            $error = admin_friendly_error('Gagal menghapus pop-up.', $e);
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// POST Handler: Save (Create / Update) Popup
-// ---------------------------------------------------------------------------
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_popup'])) {
-    $token = $_POST['csrf_token'] ?? '';
-    if (!verify_csrf_token($token)) {
-        $error = 'Validasi CSRF token gagal.';
-    } else {
-        $title          = trim((string)($_POST['title'] ?? ''));
-        $slug_input     = trim((string)($_POST['slug'] ?? ''));
-        $alt_text       = trim((string)($_POST['alt_text'] ?? ''));
-        $link_type      = trim((string)($_POST['link_type'] ?? 'url'));
-        if (!in_array($link_type, ['url', 'whatsapp'], true)) {
-            $link_type = 'url';
-        }
-        $target_url     = trim((string)($_POST['target_url'] ?? ''));
-        $wa_number      = trim((string)($_POST['wa_number'] ?? '085107620100'));
-        $wa_message     = trim((string)($_POST['wa_message'] ?? ''));
-
-        if ($link_type === 'whatsapp') {
-            $clean_phone = admin_format_wa_phone($wa_number);
-            if ($clean_phone === '') {
-                $clean_phone = '6285107620100';
-            }
-            $target_url = 'https://web.whatsapp.com/send?phone=' . $clean_phone . (!empty($wa_message) ? ('&text=' . rawurlencode($wa_message)) : '');
-        } else {
-            if ($target_url === '') {
-                $target_url = 'https://my.urbanoffice.co.id/dashboard/home';
-            } elseif (!preg_match('#^(/|https?://)#i', $target_url)) {
-                $error = 'Target URL harus diawali http://, https://, atau garis miring (/).';
-            }
-        }
-
-        $display_target = trim((string)($_POST['display_target'] ?? 'all'));
-        if (!in_array($display_target, ['all', 'home_only', 'specific'], true)) {
-            $display_target = 'all';
-        }
-        $frequency      = trim((string)($_POST['frequency'] ?? 'daily'));
-        if (!in_array($frequency, ['always', 'session', 'daily', 'custom'], true)) {
-            $frequency = 'daily';
-        }
-        $frequency_days = max(1, min(90, intval($_POST['frequency_days'] ?? 1)));
-        $delay_seconds  = max(2, min(30, intval($_POST['delay_seconds'] ?? 2)));
-        $status         = isset($_POST['status']) ? 1 : 0;
-
-        $raw_start = trim((string)($_POST['start_date'] ?? ''));
-        $raw_end   = trim((string)($_POST['end_date'] ?? ''));
-        $start_ts  = $raw_start !== '' ? strtotime(str_replace('T', ' ', $raw_start)) : false;
-        $end_ts    = $raw_end !== '' ? strtotime(str_replace('T', ' ', $raw_end)) : false;
-        $start_date = $start_ts !== false ? date('Y-m-d H:i:s', $start_ts) : null;
-        $end_date   = $end_ts !== false ? date('Y-m-d H:i:s', $end_ts) : null;
-
-        if ($start_ts !== false && $end_ts !== false && $end_ts < $start_ts) {
-            $error = 'Jadwal selesai tayang tidak boleh lebih awal dari jadwal mulai tayang.';
-        }
-
-        $existing_image = trim((string)($_POST['existing_image'] ?? ''));
-
-        // Resolve slug
-        $slug = $slug_input !== '' ? make_slug($slug_input) : make_slug($title);
-        if ($alt_text === '') {
-            $alt_text = $title;
-        }
-
-        // Selected specific pages
-        $target_pages_json = null;
-        if ($display_target === 'specific') {
-            $sel_pages = isset($_POST['target_pages']) && is_array($_POST['target_pages']) ? $_POST['target_pages'] : [];
-            $target_pages_json = json_encode(array_values(array_filter($sel_pages, static fn($v) => is_string($v))));
-        }
-
-        if ($error === '' && $title === '') {
-            $error = 'Judul pop-up wajib diisi.';
-        }
-
-        if ($error === '') {
-            // Check slug uniqueness
-            $slug_check = Database::fetch("SELECT id FROM popups WHERE slug = ? AND id != ?", [$slug, $id]);
-            if ($slug_check) {
-                $slug = $slug . '-' . time();
-            }
-
-            // Image Upload Handling (MIME + size verified)
-            $image_path = $existing_image;
-            if (isset($_FILES['image_file']) && ($_FILES['image_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-                $img_check = admin_validate_image_upload($_FILES['image_file'], 5 * 1024 * 1024);
-                if (!$img_check['ok']) {
-                    $error = $img_check['error'];
-                } else {
-                    $uploadDir = DIR_ROOT . 'assets/images/popups/';
-                    if (!is_dir($uploadDir)) {
-                        mkdir($uploadDir, 0755, true);
-                    }
-                    $newFileName = 'popup_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.' . $img_check['ext'];
-                    $destPath    = $uploadDir . $newFileName;
-
-                    if (move_uploaded_file($_FILES['image_file']['tmp_name'], $destPath)) {
-                        // Safely delete previous image only if inside assets/images/popups/
-                        if ($existing_image !== '') {
-                            admin_safe_unlink($existing_image, [$uploadDir]);
-                        }
-                        $image_path = 'assets/images/popups/' . $newFileName;
-                    } else {
-                        $error = 'Gagal mengunggah file gambar ke server.';
-                    }
-                }
-            } elseif (!empty($_POST['image_url_direct'])) {
-                $direct_img = trim((string)$_POST['image_url_direct']);
-                if (strpos($direct_img, '..') !== false || preg_match('#^(javascript|data|vbscript):#i', $direct_img)) {
-                    $error = 'Path atau URL gambar tidak valid.';
-                } else {
-                    $image_path = $direct_img;
-                }
-            }
-
-            if ($error === '') {
-                if ($image_path === '') {
-                    $error = 'Gambar pop-up wajib diunggah atau disertakan.';
-                } else {
-                    try {
-                        if ($id > 0) {
-                            // Update
-                            Database::query(
-                                "UPDATE popups SET 
-                                    title = ?, slug = ?, image_path = ?, target_url = ?, link_type = ?, wa_number = ?, wa_message = ?, alt_text = ?,
-                                    display_target = ?, target_pages = ?, frequency = ?, frequency_days = ?,
-                                    delay_seconds = ?, start_date = ?, end_date = ?, status = ?
-                                 WHERE id = ?",
-                                [
-                                    $title, $slug, $image_path, $target_url, $link_type, $wa_number, $wa_message, $alt_text,
-                                    $display_target, $target_pages_json, $frequency, $frequency_days,
-                                    $delay_seconds, $start_date, $end_date, $status, $id
-                                ]
-                            );
-                            log_activity($_SESSION['admin_user_id'], 'popup_update', "Updated popup #$id ($title)");
-                            clear_page_cache();
-                            header('Location: ' . BASE_URL . 'admin/popups.php?msg=updated');
-                            exit;
-                        } else {
-                            // Insert
-                            Database::insert(
-                                "INSERT INTO popups 
-                                    (title, slug, image_path, target_url, link_type, wa_number, wa_message, alt_text, display_target, target_pages, frequency, frequency_days, delay_seconds, start_date, end_date, status)
-                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                                [
-                                    $title, $slug, $image_path, $target_url, $link_type, $wa_number, $wa_message, $alt_text,
-                                    $display_target, $target_pages_json, $frequency, $frequency_days,
-                                    $delay_seconds, $start_date, $end_date, $status
-                                ]
-                            );
-                            log_activity($_SESSION['admin_user_id'], 'popup_create', "Created new popup ($title)");
-                            clear_page_cache();
-                            header('Location: ' . BASE_URL . 'admin/popups.php?msg=created');
-                            exit;
-                        }
-                    } catch (Exception $e) {
-                        $error = admin_friendly_error('Gagal menyimpan data pop-up.', $e);
-                    }
-                }
-            }
-        }
-    }
-}
-
-// Success message feedback
-if (isset($_GET['msg'])) {
-    if ($_GET['msg'] === 'created') $success = 'Pop-up banner baru berhasil disimpan!';
-    if ($_GET['msg'] === 'updated') $success = 'Pop-up banner berhasil diperbarui!';
-    if ($_GET['msg'] === 'deleted') $success = 'Pop-up banner berhasil dihapus!';
-    if ($_GET['msg'] === 'toggled') $success = 'Status tayang pop-up berhasil diubah!';
-}
-
-// ---------------------------------------------------------------------------
-// Prepare Form Data (if Add / Edit)
-// ---------------------------------------------------------------------------
-$edit_data = null;
-if ($action === 'edit' && $id > 0) {
-    $edit_data = Database::fetch("SELECT * FROM popups WHERE id = ?", [$id]);
-    if (!$edit_data) {
-        $error = 'Data pop-up tidak ditemukan.';
-        $action = 'list';
-    }
+if ($action === 'edit' && $id <= 0) {
+    $error = 'ID pop-up tidak valid.';
+    $action = 'list';
 }
 
 // Available pages categorized by workspace services and sections (synced with active public routes)
@@ -315,11 +73,336 @@ $available_groups = [
     ],
 ];
 
-// Flat array for quick label resolution
+// Flat array for quick label resolution & allowlist validation
 $available_pages = [];
 foreach ($available_groups as $group_items) {
     foreach ($group_items as $s_k => $s_lbl) {
         $available_pages[$s_k] = $s_lbl;
+    }
+}
+
+$submitted_data = null;
+
+// ---------------------------------------------------------------------------
+// POST Handler: Toggle Status
+// ---------------------------------------------------------------------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['toggle_status'])) {
+    $token = $_POST['csrf_token'] ?? '';
+    if (!verify_csrf_token($token)) {
+        $error = 'Validasi CSRF token gagal.';
+    } else {
+        $toggle_id = intval($_POST['toggle_id'] ?? 0);
+        try {
+            $cur = Database::fetch("SELECT id, title, status FROM popups WHERE id = ?", [$toggle_id]);
+            if ($cur) {
+                $new_status = $cur['status'] ? 0 : 1;
+                Database::query("UPDATE popups SET status = ? WHERE id = ?", [$new_status, $toggle_id]);
+                log_activity($_SESSION['admin_user_id'], 'popup_toggle', "Toggled status popup #$toggle_id ({$cur['title']}) to " . ($new_status ? 'Active' : 'Inactive'));
+                clear_page_cache();
+                header('Location: ' . BASE_URL . 'admin/popups.php?msg=toggled');
+                exit;
+            } else {
+                $error = 'Data pop-up tidak ditemukan.';
+            }
+        } catch (Exception $e) {
+            $error = admin_friendly_error('Gagal mengubah status pop-up.', $e);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// POST Handler: Delete Popup
+// ---------------------------------------------------------------------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_popup'])) {
+    $token = $_POST['csrf_token'] ?? '';
+    if (!verify_csrf_token($token)) {
+        $error = 'Validasi CSRF token gagal.';
+    } else {
+        $delete_id = intval($_POST['delete_id'] ?? 0);
+        try {
+            $item = Database::fetch("SELECT id, title, image_path FROM popups WHERE id = ?", [$delete_id]);
+            if ($item) {
+                // Delete DB row first so a DB failure never leaves a broken image on the live site
+                Database::query("DELETE FROM popups WHERE id = ?", [$delete_id]);
+                if (!empty($item['image_path'])) {
+                    admin_safe_unlink((string)$item['image_path'], [DIR_ROOT . 'assets/images/popups/']);
+                }
+                log_activity($_SESSION['admin_user_id'], 'popup_delete', "Deleted popup #$delete_id ({$item['title']})");
+                clear_page_cache();
+                header('Location: ' . BASE_URL . 'admin/popups.php?msg=deleted');
+                exit;
+            } else {
+                $error = 'Data pop-up tidak ditemukan.';
+            }
+        } catch (Exception $e) {
+            $error = admin_friendly_error('Gagal menghapus pop-up.', $e);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// POST Handler: Save (Create / Update) Popup
+// ---------------------------------------------------------------------------
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_popup'])) {
+    $token = $_POST['csrf_token'] ?? '';
+    if (!verify_csrf_token($token)) {
+        $error = 'Validasi CSRF token gagal.';
+    } else {
+        $existing_row = null;
+        if ($id > 0) {
+            $existing_row = Database::fetch("SELECT * FROM popups WHERE id = ?", [$id]);
+            if (!$existing_row) {
+                $error = 'Data pop-up yang ingin diperbarui tidak ditemukan.';
+                $action = 'list';
+            }
+        }
+
+        $title          = trim((string)($_POST['title'] ?? ''));
+        $slug_input     = trim((string)($_POST['slug'] ?? ''));
+        $alt_text       = trim((string)($_POST['alt_text'] ?? ''));
+        $link_type      = trim((string)($_POST['link_type'] ?? 'url'));
+        if (!in_array($link_type, ['url', 'whatsapp'], true)) {
+            $link_type = 'url';
+        }
+        $target_url_raw = trim((string)($_POST['target_url'] ?? ''));
+        $target_url     = $target_url_raw;
+        $wa_number      = trim((string)($_POST['wa_number'] ?? '085107620100'));
+        $wa_message     = trim((string)($_POST['wa_message'] ?? ''));
+
+        $display_target = trim((string)($_POST['display_target'] ?? 'all'));
+        if (!in_array($display_target, ['all', 'home_only', 'specific'], true)) {
+            $display_target = 'all';
+        }
+        $frequency      = trim((string)($_POST['frequency'] ?? 'daily'));
+        if (!in_array($frequency, ['always', 'session', 'daily', 'custom'], true)) {
+            $frequency = 'daily';
+        }
+        // Only 'custom' uses a custom day gap; force 1 for other modes so 'daily' never inherits stale custom days
+        $frequency_days = ($frequency === 'custom') ? max(1, min(90, intval($_POST['frequency_days'] ?? 1))) : 1;
+        $delay_seconds  = max(2, min(30, intval($_POST['delay_seconds'] ?? 2)));
+        $status         = isset($_POST['status']) ? 1 : 0;
+
+        $raw_start = trim((string)($_POST['start_date'] ?? ''));
+        $raw_end   = trim((string)($_POST['end_date'] ?? ''));
+        $start_ts  = $raw_start !== '' ? strtotime(str_replace('T', ' ', $raw_start)) : false;
+        $end_ts    = $raw_end !== '' ? strtotime(str_replace('T', ' ', $raw_end)) : false;
+        $start_date = $start_ts !== false ? date('Y-m-d H:i:s', $start_ts) : null;
+        $end_date   = $end_ts !== false ? date('Y-m-d H:i:s', $end_ts) : null;
+
+        // Selected specific pages (validated against allowlist)
+        $sel_pages_valid = [];
+        $target_pages_json = null;
+        if ($display_target === 'specific') {
+            $raw_pages = isset($_POST['target_pages']) && is_array($_POST['target_pages']) ? $_POST['target_pages'] : [];
+            foreach ($raw_pages as $v) {
+                if (is_string($v) && array_key_exists($v, $available_pages)) {
+                    $sel_pages_valid[] = $v;
+                }
+            }
+            $sel_pages_valid = array_values(array_unique($sel_pages_valid));
+            $target_pages_json = json_encode($sel_pages_valid);
+        }
+
+        // Preserve user input in case validation fails
+        $old_db_image = (string)($existing_row['image_path'] ?? '');
+        $direct_img_input = trim((string)($_POST['image_url_direct'] ?? ''));
+        $submitted_data = [
+            'title'          => $title,
+            'slug'           => $slug_input,
+            'alt_text'       => $alt_text,
+            'image_path'     => $direct_img_input !== '' ? $direct_img_input : $old_db_image,
+            'link_type'      => $link_type,
+            'target_url'     => $target_url_raw,
+            'wa_number'      => $wa_number,
+            'wa_message'     => $wa_message,
+            'display_target' => $display_target,
+            'target_pages'   => $target_pages_json ?? '[]',
+            'frequency'      => $frequency,
+            'frequency_days' => $frequency_days,
+            'delay_seconds'  => $delay_seconds,
+            'status'         => $status,
+            'start_date'     => $start_date,
+            'end_date'       => $end_date,
+        ];
+
+        // Field Validations
+        if ($error === '' && $title === '') {
+            $error = 'Judul pop-up wajib diisi.';
+        } elseif ($error === '' && mb_strlen($title, 'UTF-8') > 150) {
+            $error = 'Judul pop-up maksimal 150 karakter.';
+        }
+
+        if ($error === '' && mb_strlen($alt_text, 'UTF-8') > 255) {
+            $error = 'Alt text gambar maksimal 255 karakter.';
+        }
+
+        if ($error === '' && mb_strlen($wa_number, 'UTF-8') > 50) {
+            $error = 'Nomor WhatsApp maksimal 50 karakter.';
+        }
+
+        if ($error === '') {
+            if ($link_type === 'whatsapp') {
+                $clean_phone = admin_format_wa_phone($wa_number);
+                if ($clean_phone === '') {
+                    $clean_phone = '6285107620100';
+                }
+                $target_url = 'https://web.whatsapp.com/send?phone=' . $clean_phone . ($wa_message !== '' ? ('&text=' . rawurlencode($wa_message)) : '');
+            } else {
+                if ($target_url === '') {
+                    $target_url = 'https://my.urbanoffice.co.id/dashboard/home';
+                } elseif (!preg_match('#^(/(?!/)|https?://)#i', $target_url) || preg_match('/[\x00-\x1F\x7F"\'<>]/', $target_url)) {
+                    $error = 'Target URL harus diawali http://, https://, atau path lokal tunggal (/) tanpa karakter tidak valid.';
+                }
+            }
+        }
+
+        if ($error === '' && $raw_start !== '' && $start_ts === false) {
+            $error = 'Format jadwal mulai tayang tidak valid.';
+        }
+        if ($error === '' && $raw_end !== '' && $end_ts === false) {
+            $error = 'Format jadwal selesai tayang tidak valid.';
+        }
+        if ($error === '' && $start_ts !== false && $end_ts !== false && $end_ts <= $start_ts) {
+            $error = 'Jadwal selesai tayang harus lebih akhir dari jadwal mulai tayang.';
+        }
+
+        if ($error === '' && $display_target === 'specific' && empty($sel_pages_valid)) {
+            $error = 'Pilih minimal 1 halaman target saat menggunakan mode "Pilih Halaman Tertentu".';
+        }
+
+        // Resolve slug (safe helper, capped at 88 chars so timestamp suffix fits VARCHAR(100))
+        $slug_base = admin_slugify($slug_input !== '' ? $slug_input : $title, 'promo-' . time());
+        $slug = substr($slug_base, 0, 88);
+        $slug = rtrim($slug, '-') ?: ('promo-' . time());
+        if ($alt_text === '') {
+            $alt_text = mb_substr($title, 0, 255, 'UTF-8');
+        }
+
+        if ($error === '') {
+            // Check slug uniqueness
+            $slug_check = Database::fetch("SELECT id FROM popups WHERE slug = ? AND id != ?", [$slug, $id]);
+            if ($slug_check) {
+                $slug = substr($slug, 0, 88) . '-' . time();
+            }
+
+            // Image Upload Handling (MIME + getimagesize + size verified)
+            $uploadDir = DIR_ROOT . 'assets/images/popups/';
+            $image_path = $old_db_image;
+            $newly_uploaded_path = '';
+
+            if (isset($_FILES['image_file']) && ($_FILES['image_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $img_check = admin_validate_image_upload($_FILES['image_file'], 5 * 1024 * 1024);
+                if (!$img_check['ok']) {
+                    $error = $img_check['error'];
+                } else {
+                    if (!is_dir($uploadDir)) {
+                        mkdir($uploadDir, 0755, true);
+                    }
+                    $newFileName = 'popup_' . date('Ymd_His') . '_' . bin2hex(random_bytes(8)) . '.' . $img_check['ext'];
+                    $destPath    = $uploadDir . $newFileName;
+
+                    if (move_uploaded_file($_FILES['image_file']['tmp_name'], $destPath)) {
+                        $newly_uploaded_path = 'assets/images/popups/' . $newFileName;
+                        $image_path = $newly_uploaded_path;
+                    } else {
+                        $error = 'Gagal mengunggah file gambar ke server.';
+                    }
+                }
+            } elseif ($direct_img_input !== '') {
+                $is_valid_direct = false;
+                if (preg_match('#^https?://#i', $direct_img_input)) {
+                    $is_valid_direct = filter_var($direct_img_input, FILTER_VALIDATE_URL) !== false
+                        && !preg_match('/[\x00-\x1F\x7F"\'<>]/', $direct_img_input);
+                } else {
+                    $clean_rel = ltrim(str_replace('\\', '/', $direct_img_input), '/');
+                    if (strpos($clean_rel, '..') === false && preg_match('#^(assets/images|uploads)/[a-zA-Z0-9/_\.\-]+$#', $clean_rel)) {
+                        $direct_img_input = $clean_rel;
+                        $is_valid_direct = true;
+                    }
+                }
+                if (!$is_valid_direct || strlen($direct_img_input) > 255) {
+                    $error = 'Path atau URL gambar tidak valid. Gunakan URL https:// yang valid atau path di dalam assets/images/ atau uploads/.';
+                } else {
+                    $image_path = $direct_img_input;
+                }
+            }
+
+            if ($error === '') {
+                if ($image_path === '') {
+                    $error = 'Gambar pop-up wajib diunggah atau disertakan.';
+                } else {
+                    try {
+                        if ($id > 0) {
+                            // Update
+                            Database::query(
+                                "UPDATE popups SET 
+                                    title = ?, slug = ?, image_path = ?, target_url = ?, link_type = ?, wa_number = ?, wa_message = ?, alt_text = ?,
+                                    display_target = ?, target_pages = ?, frequency = ?, frequency_days = ?,
+                                    delay_seconds = ?, start_date = ?, end_date = ?, status = ?
+                                 WHERE id = ?",
+                                [
+                                    $title, $slug, $image_path, $target_url, $link_type, $wa_number, $wa_message, $alt_text,
+                                    $display_target, $target_pages_json, $frequency, $frequency_days,
+                                    $delay_seconds, $start_date, $end_date, $status, $id
+                                ]
+                            );
+                            // Delete old uploaded file only AFTER DB update succeeds and path actually changed
+                            if ($old_db_image !== '' && $old_db_image !== $image_path) {
+                                admin_safe_unlink($old_db_image, [$uploadDir]);
+                            }
+                            log_activity($_SESSION['admin_user_id'], 'popup_update', "Updated popup #$id ($title)");
+                            clear_page_cache();
+                            header('Location: ' . BASE_URL . 'admin/popups.php?msg=updated');
+                            exit;
+                        } else {
+                            // Insert
+                            Database::insert(
+                                "INSERT INTO popups 
+                                    (title, slug, image_path, target_url, link_type, wa_number, wa_message, alt_text, display_target, target_pages, frequency, frequency_days, delay_seconds, start_date, end_date, status)
+                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                [
+                                    $title, $slug, $image_path, $target_url, $link_type, $wa_number, $wa_message, $alt_text,
+                                    $display_target, $target_pages_json, $frequency, $frequency_days,
+                                    $delay_seconds, $start_date, $end_date, $status
+                                ]
+                            );
+                            log_activity($_SESSION['admin_user_id'], 'popup_create', "Created new popup ($title)");
+                            clear_page_cache();
+                            header('Location: ' . BASE_URL . 'admin/popups.php?msg=created');
+                            exit;
+                        }
+                    } catch (Exception $e) {
+                        // Roll back newly uploaded file so no orphan remains on disk
+                        if ($newly_uploaded_path !== '') {
+                            admin_safe_unlink($newly_uploaded_path, [$uploadDir]);
+                        }
+                        $error = admin_friendly_error('Gagal menyimpan data pop-up.', $e);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Success message feedback
+if (isset($_GET['msg'])) {
+    if ($_GET['msg'] === 'created') $success = 'Pop-up banner baru berhasil disimpan!';
+    if ($_GET['msg'] === 'updated') $success = 'Pop-up banner berhasil diperbarui!';
+    if ($_GET['msg'] === 'deleted') $success = 'Pop-up banner berhasil dihapus!';
+    if ($_GET['msg'] === 'toggled') $success = 'Status tayang pop-up berhasil diubah!';
+}
+
+// ---------------------------------------------------------------------------
+// Prepare Form Data (if Add / Edit)
+// ---------------------------------------------------------------------------
+$edit_data = null;
+if ($submitted_data !== null && ($action === 'add' || $action === 'edit')) {
+    $edit_data = $submitted_data;
+} elseif ($action === 'edit' && $id > 0) {
+    $edit_data = Database::fetch("SELECT * FROM popups WHERE id = ?", [$id]);
+    if (!$edit_data) {
+        $error = 'Data pop-up tidak ditemukan.';
+        $action = 'list';
     }
 }
 
@@ -355,6 +438,17 @@ if ($action === 'list') {
         .badge-inactive { background-color: #f1f5f9; color: #64748b; }
         .badge-info { background-color: #e0f2fe; color: #0369a1; }
         .badge-warning { background-color: #fef3c7; color: #b45309; }
+        .badge-expired { background-color: #fee2e2; color: #b91c1c; }
+        .popup-form-grid {
+            display: grid;
+            grid-template-columns: 1.3fr 1fr;
+            gap: 30px;
+        }
+        @media (max-width: 960px) {
+            .popup-form-grid {
+                grid-template-columns: 1fr;
+            }
+        }
         .checklist-box {
             max-height: 320px;
             overflow-y: auto;
@@ -398,28 +492,6 @@ if ($action === 'list') {
             transition: transform 0.2s;
         }
         .popup-thumb:hover { transform: scale(1.08); }
-        .radio-card-group {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: 12px;
-        }
-        .radio-card {
-            border: 1.5px solid #cbd5e1;
-            border-radius: 8px;
-            padding: 12px;
-            cursor: pointer;
-            background: #fff;
-            transition: all 0.2s;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-        .radio-card:hover { border-color: var(--admin-primary); }
-        .radio-card input[type="radio"] { margin-right: 6px; }
-        .radio-card.selected {
-            border-color: var(--admin-primary);
-            background-color: #f0f9ff;
-        }
     </style>
 </head>
 <body class="admin-body">
@@ -546,7 +618,7 @@ if ($action === 'list') {
                                                     <a href="<?php echo sanitize($deep_link); ?>" target="_blank" rel="noopener" class="btn-admin-sm btn-admin-secondary" style="display: inline-flex; align-items: center; gap: 4px; text-decoration: none; font-size: 0.75rem;">
                                                         <i class="bi bi-box-arrow-up-right"></i> Test Deep-Link
                                                     </a>
-                                                    <button type="button" class="btn-admin-sm btn-admin-secondary" style="font-size: 0.75rem; cursor: pointer;" data-copy="<?php echo sanitize($deep_link); ?>" onclick="navigator.clipboard.writeText(this.dataset.copy).then(() => alert('Link disalin: ' + this.dataset.copy));">
+                                                    <button type="button" class="btn-admin-sm btn-admin-secondary" style="font-size: 0.75rem; cursor: pointer;" data-copy="<?php echo sanitize($deep_link); ?>" onclick="copyDeepLink(this)">
                                                         <i class="bi bi-clipboard"></i> Salin URL
                                                     </button>
                                                 </div>
@@ -565,13 +637,34 @@ if ($action === 'list') {
                                                 </div>
                                             </td>
                                             <td>
+                                                <?php
+                                                    $now_ts = time();
+                                                    $p_start_ts = !empty($p['start_date']) ? strtotime($p['start_date']) : null;
+                                                    $p_end_ts   = !empty($p['end_date']) ? strtotime($p['end_date']) : null;
+                                                    $sched_state = 'active';
+                                                    if ((int)$p['status'] !== 1) {
+                                                        $sched_state = 'inactive';
+                                                    } elseif ($p_start_ts !== null && $p_start_ts > $now_ts) {
+                                                        $sched_state = 'scheduled';
+                                                    } elseif ($p_end_ts !== null && $p_end_ts < $now_ts) {
+                                                        $sched_state = 'expired';
+                                                    }
+                                                ?>
                                                 <form action="" method="POST" style="display: inline;">
                                                     <?php echo csrf_field(); ?>
                                                     <input type="hidden" name="toggle_id" value="<?php echo $p_id; ?>">
                                                     <input type="hidden" name="toggle_status" value="1">
-                                                    <?php if ($p['status'] == 1): ?>
+                                                    <?php if ($sched_state === 'active'): ?>
                                                         <button type="submit" class="badge-pill badge-active" style="border: none; cursor: pointer;" title="Klik untuk nonaktifkan">
                                                             ● Aktif
+                                                        </button>
+                                                    <?php elseif ($sched_state === 'scheduled'): ?>
+                                                        <button type="submit" class="badge-pill badge-warning" style="border: none; cursor: pointer;" title="Aktif, menunggu jadwal mulai tayang. Klik untuk nonaktifkan">
+                                                            ◷ Terjadwal
+                                                        </button>
+                                                    <?php elseif ($sched_state === 'expired'): ?>
+                                                        <button type="submit" class="badge-pill badge-expired" style="border: none; cursor: pointer;" title="Jadwal tayang sudah berakhir. Klik untuk nonaktifkan">
+                                                            ✕ Kedaluwarsa
                                                         </button>
                                                     <?php else: ?>
                                                         <button type="submit" class="badge-pill badge-inactive" style="border: none; cursor: pointer;" title="Klik untuk aktifkan">
@@ -580,8 +673,8 @@ if ($action === 'list') {
                                                     <?php endif; ?>
                                                 </form>
                                                 <?php if (!empty($p['start_date']) || !empty($p['end_date'])): ?>
-                                                    <div style="font-size: 0.75rem; color: #64748b; margin-top: 4px;">
-                                                        Jadwal: <?php echo !empty($p['start_date']) ? date('d/m/y', strtotime($p['start_date'])) : '∞'; ?> - <?php echo !empty($p['end_date']) ? date('d/m/y', strtotime($p['end_date'])) : '∞'; ?>
+                                                    <div style="font-size: 0.74rem; color: #64748b; margin-top: 4px; line-height: 1.4;">
+                                                        <?php echo !empty($p['start_date']) ? date('d/m/y H:i', $p_start_ts) : '∞'; ?> – <?php echo !empty($p['end_date']) ? date('d/m/y H:i', $p_end_ts) : '∞'; ?> WIB
                                                     </div>
                                                 <?php endif; ?>
                                             </td>
@@ -614,6 +707,36 @@ if ($action === 'list') {
                         </div>
                     <?php endif; ?>
                 </div>
+                <script>
+                    function copyDeepLink(btn) {
+                        const text = btn.dataset.copy || '';
+                        if (!text) return;
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(text).then(function() {
+                                alert('Link disalin: ' + text);
+                            }).catch(function() {
+                                fallbackCopy(text);
+                            });
+                        } else {
+                            fallbackCopy(text);
+                        }
+                    }
+                    function fallbackCopy(text) {
+                        const ta = document.createElement('textarea');
+                        ta.value = text;
+                        ta.style.position = 'fixed';
+                        ta.style.opacity = '0';
+                        document.body.appendChild(ta);
+                        ta.select();
+                        try {
+                            document.execCommand('copy');
+                            alert('Link disalin: ' + text);
+                        } catch (e) {
+                            window.prompt('Salin link berikut:', text);
+                        }
+                        document.body.removeChild(ta);
+                    }
+                </script>
 
             <?php else: 
                 // =========================================================
@@ -626,12 +749,12 @@ if ($action === 'list') {
                 $form_link_type      = $edit_data['link_type'] ?? 'url';
                 $form_target_url     = $edit_data['target_url'] ?? 'https://my.urbanoffice.co.id/dashboard/home';
                 $form_wa_number      = !empty($edit_data['wa_number']) ? $edit_data['wa_number'] : '085107620100';
-                $form_wa_message     = $edit_data['wa_message'] ?? (!empty($edit_data['title']) ? "Halo Admin Urban Office, saya tertarik dengan promo \"" . $edit_data['title'] . "\" yang ada di website. Boleh minta info detail dan ketentuannya?" : "Halo Admin Urban Office, saya tertarik dengan promo yang ada di website. Boleh minta info detail dan ketentuannya?");
+                $form_wa_message     = $edit_data['wa_message'] ?? (!empty($edit_data['title']) ? "Halo Tim Urban Office, saya tertarik dengan promo \"" . $edit_data['title'] . "\" yang ada di website. Boleh minta info detail dan ketentuannya?" : "Halo Tim Urban Office, saya tertarik dengan promo yang ada di website. Boleh minta info detail dan ketentuannya?");
                 $form_display        = $edit_data['display_target'] ?? 'all';
                 $form_pages          = json_decode($edit_data['target_pages'] ?? '[]', true) ?: [];
                 $form_freq           = $edit_data['frequency'] ?? 'daily';
                 $form_days           = $edit_data['frequency_days'] ?? 1;
-                $form_delay          = max(2, (int)($edit_data['delay_seconds'] ?? 2));
+                $form_delay          = max(2, min(30, (int)($edit_data['delay_seconds'] ?? 2)));
                 $form_status         = isset($edit_data) ? ($edit_data['status'] == 1) : true;
                 $form_start          = !empty($edit_data['start_date']) ? date('Y-m-d\TH:i', strtotime($edit_data['start_date'])) : '';
                 $form_end            = !empty($edit_data['end_date']) ? date('Y-m-d\TH:i', strtotime($edit_data['end_date'])) : '';
@@ -639,9 +762,8 @@ if ($action === 'list') {
                 <form action="" method="POST" enctype="multipart/form-data">
                     <?php echo csrf_field(); ?>
                     <input type="hidden" name="save_popup" value="1">
-                    <input type="hidden" name="existing_image" value="<?php echo sanitize($form_image); ?>">
 
-                    <div style="display: grid; grid-template-columns: 1.3fr 1fr; gap: 30px;">
+                    <div class="popup-form-grid">
                         
                         <!-- LEFT COLUMN: Content & Image -->
                         <div style="display: flex; flex-direction: column; gap: 24px;">
@@ -652,18 +774,18 @@ if ($action === 'list') {
                                 
                                 <div style="margin-top: 18px;">
                                     <label class="form-label">Judul Pop-up Promosi *</label>
-                                    <input type="text" name="title" id="popup_title" class="form-control" value="<?php echo sanitize($form_title); ?>" placeholder="Contoh: Promo Spesial Virtual Office Jakarta Diskon 20%" required>
-                                    <div class="form-help">Nama internal untuk mengenali kampanye pop-up ini.</div>
+                                    <input type="text" name="title" id="popup_title" class="form-control" maxlength="150" value="<?php echo sanitize($form_title); ?>" placeholder="Contoh: Promo Spesial Virtual Office Jakarta Diskon 20%" required>
+                                    <div class="form-help">Nama internal untuk mengenali kampanye pop-up ini (maks. 150 karakter).</div>
                                 </div>
 
                                 <div style="margin-top: 18px;">
-                                    <label class="form-label">Identifier URL / Slug (Untuk Indexing & Deep-link) *</label>
-                                    <input type="text" name="slug" id="popup_slug" class="form-control" value="<?php echo sanitize($form_slug); ?>" placeholder="promo-vo-jakarta">
+                                    <label class="form-label">Identifier URL / Slug (Untuk Deep-link)</label>
+                                    <input type="text" name="slug" id="popup_slug" class="form-control" maxlength="100" value="<?php echo sanitize($form_slug); ?>" placeholder="promo-vo-jakarta">
                                     <div class="slug-preview-container">
                                         <span class="slug-preview-label">Deep-link URL:</span>
                                         <span class="slug-preview-val"><?php echo BASE_URL; ?>?promo=<span id="slug_preview_text"><?php echo sanitize($form_slug ?: 'promo-vo-jakarta'); ?></span></span>
                                     </div>
-                                    <div class="form-help">Saat pop-up terbuka, URL di browser akan berganti secara dinamis ke parameter ini tanpa reload. Pengunjung yang membuka link ini juga langsung melihat pop-up.</div>
+                                    <div class="form-help">Kosongkan untuk generate otomatis dari judul. Pengunjung yang membuka URL deep-link di atas akan langsung melihat pop-up ini.</div>
                                 </div>
 
                                 <!-- Aksi Klik Banner Pop-up -->
@@ -699,7 +821,7 @@ if ($action === 'list') {
                                                     <div style="background: #e2e8f0; padding: 9px 14px; border-radius: 6px; font-weight: 600; color: #475569; font-size: 0.9rem;">
                                                         <i class="bi bi-whatsapp" style="color: #16a34a;"></i> WA
                                                     </div>
-                                                    <input type="text" name="wa_number" id="wa_number_input" class="form-control" value="<?php echo sanitize($form_wa_number); ?>" placeholder="085107620100">
+                                                    <input type="text" name="wa_number" id="wa_number_input" class="form-control" maxlength="50" value="<?php echo sanitize($form_wa_number); ?>" placeholder="085107620100">
                                                 </div>
                                                 <div class="form-help">Nomor CS tujuan (default: <code>085107620100</code>). Otomatis disesuaikan ke standar WhatsApp (+62).</div>
                                             </div>
@@ -731,10 +853,10 @@ if ($action === 'list') {
                                                 <div style="font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between;">
                                                     <span style="font-size: 0.8rem;"><i class="bi bi-chat-dots-fill"></i> Tautan WhatsApp Web (Bypass):</span>
                                                     <div style="display: flex; gap: 6px;">
-                                                        <a href="#" id="wa_test_web_btn" target="_blank" class="btn-admin-sm btn-admin-secondary" style="background: #fff; border-color: #a7f3d0; color: #065f46; text-decoration: none; padding: 3px 8px; font-size: 0.75rem; font-weight: 600;">
+                                                        <a href="#" id="wa_test_web_btn" target="_blank" rel="noopener noreferrer" class="btn-admin-sm btn-admin-secondary" style="background: #fff; border-color: #a7f3d0; color: #065f46; text-decoration: none; padding: 3px 8px; font-size: 0.75rem; font-weight: 600;">
                                                             <i class="bi bi-box-arrow-up-right"></i> Tes WA Web (Bypass)
                                                         </a>
-                                                        <a href="#" id="wa_test_app_btn" target="_blank" class="btn-admin-sm btn-admin-secondary" style="background: #f0fdf4; border-color: #cbd5e1; color: #475569; text-decoration: none; padding: 3px 8px; font-size: 0.75rem;">
+                                                        <a href="#" id="wa_test_app_btn" target="_blank" rel="noopener noreferrer" class="btn-admin-sm btn-admin-secondary" style="background: #f0fdf4; border-color: #cbd5e1; color: #475569; text-decoration: none; padding: 3px 8px; font-size: 0.75rem;">
                                                             Tes wa.me
                                                         </a>
                                                     </div>
@@ -760,12 +882,13 @@ if ($action === 'list') {
 
                                 <div style="margin-top: 14px;">
                                     <label class="form-label">Atau Masukkan Path / URL Gambar Langsung</label>
-                                    <input type="text" name="image_url_direct" id="image_url_direct_input" class="form-control" value="<?php echo sanitize($form_image); ?>" placeholder="assets/images/popups/banner.webp">
+                                    <input type="text" name="image_url_direct" id="image_url_direct_input" class="form-control" maxlength="255" value="<?php echo sanitize($form_image); ?>" placeholder="assets/images/popups/banner.webp">
+                                    <div class="form-help">Hanya menerima URL <code>https://</code> atau path lokal di bawah <code>assets/images/</code> / <code>uploads/</code>. Jika Anda mengunggah file di atas, file baru akan menggantikan path ini.</div>
                                 </div>
 
                                 <div style="margin-top: 18px;">
                                     <label class="form-label">Alt Text Gambar (SEO Image Optimization)</label>
-                                    <input type="text" name="alt_text" class="form-control" value="<?php echo sanitize($form_alt); ?>" placeholder="Promo Sewa Kantor Urban Office">
+                                    <input type="text" name="alt_text" class="form-control" maxlength="255" value="<?php echo sanitize($form_alt); ?>" placeholder="Promo Sewa Kantor Urban Office">
                                     <div class="form-help">Teks deskripsi gambar yang dibaca oleh bot Google Image untuk kebutuhan indexing.</div>
                                 </div>
 
@@ -773,7 +896,7 @@ if ($action === 'list') {
                                 <div style="margin-top: 18px;">
                                     <label class="form-label">Preview Gambar Banner:</label>
                                     <div style="border: 2px dashed #cbd5e1; border-radius: 8px; padding: 12px; text-align: center; background: #f8fafc; min-height: 140px; display: flex; align-items: center; justify-content: center;">
-                                        <img id="image_preview" src="<?php echo !empty($form_image) ? media_url($form_image) : ''; ?>" alt="Preview" style="max-height: 240px; max-width: 100%; border-radius: 6px; <?php echo empty($form_image) ? 'display: none;' : ''; ?>">
+                                        <img id="image_preview" src="<?php echo !empty($form_image) ? sanitize(media_url($form_image)) : ''; ?>" alt="Preview" style="max-height: 240px; max-width: 100%; border-radius: 6px; <?php echo empty($form_image) ? 'display: none;' : ''; ?>">
                                         <span id="preview_placeholder" style="<?php echo !empty($form_image) ? 'display: none;' : ''; ?> color: #94a3b8; font-size: 0.9rem;">
                                             <i class="bi bi-cloud-arrow-up" style="font-size: 2rem; display: block; margin-bottom: 4px;"></i>
                                             Pilih gambar di atas untuk melihat preview
@@ -810,7 +933,7 @@ if ($action === 'list') {
 
                                 <div id="specific_pages_box" style="margin-top: 14px; <?php echo $form_display === 'specific' ? '' : 'display: none;'; ?>">
                                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                                        <span style="font-size: 0.8rem; font-weight: 600; color: #475569;">CENTANG HALAMAN TARGET:</span>
+                                        <span style="font-size: 0.8rem; font-weight: 600; color: #475569;">CENTANG HALAMAN TARGET (<span id="selected_pages_count"><?php echo count($form_pages); ?></span> dipilih):</span>
                                         <div style="font-size: 0.75rem;">
                                             <span style="color: #0284c7; cursor: pointer; font-weight: 600;" onclick="checkAllPages(true)">Pilih Semua</span>
                                             <span style="color: #94a3b8; margin: 0 4px;">|</span>
@@ -884,8 +1007,8 @@ if ($action === 'list') {
                                 <div style="margin-top: 20px; border-top: 1px solid #f1f5f9; padding-top: 16px;">
                                     <label class="form-label">Delay Waktu Tampil (Detik) *</label>
                                     <div style="display: flex; align-items: center; gap: 8px;">
-                                        <input type="number" name="delay_seconds" id="delay_seconds_input" class="form-control" value="<?php echo max(2, (int)$form_delay); ?>" min="2" max="30" style="width: 100px;" required onblur="if(this.value < 2) this.value = 2;">
-                                        <span>Detik setelah halaman selesai dimuat</span>
+                                        <input type="number" name="delay_seconds" id="delay_seconds_input" class="form-control" value="<?php echo max(2, min(30, (int)$form_delay)); ?>" min="2" max="30" style="width: 100px;" required onblur="var v=parseInt(this.value,10); this.value=isNaN(v)?2:Math.min(30,Math.max(2,v));">
+                                        <span>Detik setelah halaman dimuat</span>
                                     </div>
                                     <div class="form-help">Minimal 2 detik (tidak bisa diisi di bawah 2 detik) agar tidak mengganggu kecepatan muat dan mematuhi kebijakan Google Interstitial Ads.</div>
                                 </div>
@@ -904,14 +1027,20 @@ if ($action === 'list') {
                                 </div>
 
                                 <div style="margin-top: 20px; border-top: 1px solid #f1f5f9; padding-top: 16px;">
-                                    <label class="form-label">Jadwal Mulai Tayang (Opsional)</label>
-                                    <input type="datetime-local" name="start_date" class="form-control" value="<?php echo sanitize($form_start); ?>">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                        <label class="form-label" style="margin-bottom: 0;">Jadwal Mulai Tayang (Opsional, WIB)</label>
+                                        <button type="button" class="btn-admin-sm btn-admin-secondary" style="font-size: 0.72rem; padding: 2px 8px; cursor: pointer;" onclick="document.getElementById('start_date_input').value='';">Kosongkan</button>
+                                    </div>
+                                    <input type="datetime-local" name="start_date" id="start_date_input" class="form-control" value="<?php echo sanitize($form_start); ?>">
                                 </div>
 
                                 <div style="margin-top: 14px;">
-                                    <label class="form-label">Jadwal Selesai Tayang (Opsional)</label>
-                                    <input type="datetime-local" name="end_date" class="form-control" value="<?php echo sanitize($form_end); ?>">
-                                    <div class="form-help">Kosongkan jadwal jika ingin banner tayang terus menerus tanpa batas tanggal.</div>
+                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                        <label class="form-label" style="margin-bottom: 0;">Jadwal Selesai Tayang (Opsional, WIB)</label>
+                                        <button type="button" class="btn-admin-sm btn-admin-secondary" style="font-size: 0.72rem; padding: 2px 8px; cursor: pointer;" onclick="document.getElementById('end_date_input').value='';">Kosongkan</button>
+                                    </div>
+                                    <input type="datetime-local" name="end_date" id="end_date_input" class="form-control" value="<?php echo sanitize($form_end); ?>">
+                                    <div class="form-help">Menggunakan waktu server <strong>WIB (Asia/Jakarta, saat ini <?php echo date('d/m/Y H:i'); ?> WIB)</strong>. Kosongkan jadwal jika ingin banner tayang terus-menerus tanpa batas tanggal.</div>
                                 </div>
                             </div>
 
@@ -963,6 +1092,11 @@ if ($action === 'list') {
                         fileInput.addEventListener('change', function() {
                             const file = this.files[0];
                             if (file) {
+                                if (file.size > 5 * 1024 * 1024) {
+                                    alert('Ukuran file gambar melebihi batas maksimal 5MB.');
+                                    this.value = '';
+                                    return;
+                                }
                                 const reader = new FileReader();
                                 reader.onload = function(e) {
                                     imgPreview.src = e.target.result;
@@ -977,7 +1111,7 @@ if ($action === 'list') {
                     if (urlDirectInput && imgPreview) {
                         urlDirectInput.addEventListener('input', function() {
                             const val = this.value.trim();
-                            if (val && !/^(javascript|data|vbscript):/i.test(val)) {
+                            if (val && !/^(javascript|data|vbscript):/i.test(val) && !/["'<>]/.test(val)) {
                                 imgPreview.src = /^https?:\/\//i.test(val) ? val : (baseUrl + val.replace(/^\/+/, ''));
                                 imgPreview.style.display = 'block';
                                 if (placeholder) placeholder.style.display = 'none';
@@ -994,10 +1128,37 @@ if ($action === 'list') {
                                 if (!hasFile && !hasUrl) {
                                     e.preventDefault();
                                     alert('Silakan unggah file gambar banner atau masukkan URL/path gambar terlebih dahulu.');
+                                    return;
+                                }
+                                const specificRadio = popupForm.querySelector('input[name="display_target"][value="specific"]');
+                                if (specificRadio && specificRadio.checked) {
+                                    const checkedCount = popupForm.querySelectorAll('#specific_pages_box input[type="checkbox"]:checked').length;
+                                    if (checkedCount === 0) {
+                                        e.preventDefault();
+                                        alert('Pilih minimal 1 halaman target untuk mode "Pilih Halaman Tertentu".');
+                                        return;
+                                    }
+                                }
+                                const startVal = document.getElementById('start_date_input')?.value || '';
+                                const endVal = document.getElementById('end_date_input')?.value || '';
+                                if (startVal && endVal && endVal <= startVal) {
+                                    e.preventDefault();
+                                    alert('Jadwal selesai tayang harus lebih akhir dari jadwal mulai tayang.');
+                                    return;
                                 }
                             });
                         }
                     }
+
+                    function updateSelectedPagesCount() {
+                        const countEl = document.getElementById('selected_pages_count');
+                        if (countEl) {
+                            countEl.textContent = document.querySelectorAll('#specific_pages_box input[type="checkbox"]:checked').length;
+                        }
+                    }
+                    document.querySelectorAll('#specific_pages_box input[type="checkbox"]').forEach(cb => {
+                        cb.addEventListener('change', updateSelectedPagesCount);
+                    });
 
                     // Toggle Specific Pages checklist
                     function toggleSpecificPages(show) {
@@ -1014,6 +1175,7 @@ if ($action === 'list') {
                     // Check all pages
                     function checkAllPages(check) {
                         document.querySelectorAll('#specific_pages_box input[type="checkbox"]').forEach(cb => cb.checked = check);
+                        updateSelectedPagesCount();
                     }
 
                     // Toggle Link Type (URL vs WhatsApp)
