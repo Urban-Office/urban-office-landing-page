@@ -71,6 +71,17 @@ if (!empty($request_path)) {
             exit;
         }
     }
+
+    // Never fall back to serving Homepage (200 OK) for unknown paths or legacy WordPress
+    // numeric spam URLs (e.g. /6386047680) — that wastes crawl budget and pollutes GA4 & analytics.
+    if ($request_path !== 'index.php' && $request_path !== 'index.html') {
+        $is_legacy_spam = (bool)preg_match('#^\d{5,}$#', $request_path)
+            || (bool)preg_match('#^(?:wp-|xmlrpc\.php|\.env|\.git)#i', $request_path);
+        http_response_code($is_legacy_spam ? 410 : 404);
+        header('X-Robots-Tag: noindex, nofollow');
+        header('Cache-Control: public, max-age=3600');
+        exit($is_legacy_spam ? 'Gone' : 'Not Found');
+    }
 }
 
 require_once __DIR__ . '/inc/database.php';

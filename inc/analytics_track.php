@@ -25,11 +25,42 @@ if ((!defined('DEV_MODE') || !DEV_MODE) && is_admin()) {
     exit;
 }
 
-// Filter out known crawlers, bots, and headless scrapers
+// Filter out known crawlers, bots, scanners, HTTP clients, and headless scrapers
 $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
-if ($ua === '' || preg_match('/bot|crawl|spider|slurp|mediapartners|headless|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|curl|wget|python-requests|scrapy|ahrefs|semrush|mj12bot|dotbot|bingpreview|facebookexternalhit|whatsapp|telegrambot|discordbot|twitterbot|linkedinbot|yandex|baiduspider|bytespider|gptbot|oai-searchbot|claudebot|perplexitybot|petalbot|applebot|amazonbot/i', $ua)) {
+$bot_ua_pattern = '/bot|crawl|spider|slurp|mediapartners|headless|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|curl|wget|python|scrapy|aiohttp|httpx|go-http-client|axios|node-fetch|okhttp|java\/|libwww|playwright|puppeteer|selenium|phantom|zgrab|censys|shodan|masscan|nuclei|nikto|sqlmap|postman|insomnia|ahrefs|semrush|mj12bot|dotbot|dataforseo|bingpreview|facebookexternalhit|facebookbot|meta-externalagent|whatsapp|telegrambot|discordbot|twitterbot|linkedinbot|yandex|baiduspider|bytespider|sogou|duckduckbot|gptbot|oai-searchbot|chatgpt-user|claudebot|anthropic|cohere-ai|ccbot|diffbot|omgili|perplexitybot|petalbot|applebot|amazonbot|googleother|google-inspectiontool|adsbot|storebot/i';
+if ($ua === '' || strlen($ua) < 20 || preg_match($bot_ua_pattern, $ua)) {
     echo json_encode(['success' => true, 'skipped' => 'bot']);
     exit;
+}
+
+// Reject spoofed cross-origin / headerless automated POST floods in production
+if (!defined('DEV_MODE') || !DEV_MODE) {
+    $origin_hdr  = trim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''));
+    $referer_hdr = trim((string) ($_SERVER['HTTP_REFERER'] ?? ''));
+    $accept_lang = trim((string) ($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''));
+    $host_now    = strtolower(preg_replace('/^www\./', '', (string) ($_SERVER['HTTP_HOST'] ?? '')));
+
+    $is_trusted_host = static function (string $url) use ($host_now): bool {
+        if ($url === '') return false;
+        $h = strtolower(preg_replace('/^www\./', '', (string) (parse_url($url, PHP_URL_HOST) ?? '')));
+        if ($h === '') return false;
+        return ($host_now !== '' && $h === $host_now)
+            || $h === 'urbanoffice.co.id'
+            || substr($h, -18) === '.urbanoffice.co.id';
+    };
+
+    if ($origin_hdr !== '' && !$is_trusted_host($origin_hdr)) {
+        echo json_encode(['success' => true, 'skipped' => 'origin']);
+        exit;
+    }
+    if ($origin_hdr === '' && $referer_hdr !== '' && !$is_trusted_host($referer_hdr)) {
+        echo json_encode(['success' => true, 'skipped' => 'referer']);
+        exit;
+    }
+    if ($origin_hdr === '' && $referer_hdr === '' && $accept_lang === '') {
+        echo json_encode(['success' => true, 'skipped' => 'no_browser_headers']);
+        exit;
+    }
 }
 
 $raw = file_get_contents('php://input');
@@ -83,9 +114,14 @@ $clip = static function ($val, int $max): ?string {
 };
 
 $page_path = $clip($data['page_path'] ?? '/', 255) ?: '/';
-// Never record admin panel paths
-if (strpos($page_path, '/admin') === 0 || strpos($page_path, '/admin/') !== false) {
-    echo json_encode(['success' => true, 'skipped' => 'admin_path']);
+// Never record admin panel paths, legacy WordPress spam numeric URLs (/6386047680), or probe paths
+if (
+    strpos($page_path, '/admin') === 0 ||
+    strpos($page_path, '/admin/') !== false ||
+    preg_match('#^/\d{5,}/?$#', $page_path) ||
+    preg_match('#^/(?:wp-|xmlrpc\.php|\.env|\.git|vendor/|phpmyadmin)#i', $page_path)
+) {
+    echo json_encode(['success' => true, 'skipped' => 'non_content_path']);
     exit;
 }
 
@@ -96,6 +132,55 @@ if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
     $ip = trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
 }
 $ip = $clip($ip, 45);
+
+// Lightweight file-based per-IP rate limit (blocks bot floods BEFORE hitting MySQL)
+if ($ip !== null && $ip !== '' && (!defined('DEV_MODE') || !DEV_MODE)) {
+    $rl_dir = DIR_CACHE . 'analytics_rl/';
+    if (!is_dir($rl_dir)) {
+        @mkdir($rl_dir, 0755, true);
+        @file_put_contents($rl_dir . '.htaccess', "Require all denied\n");
+    }
+    // Probabilistic cleanup (~1% of hits) to keep tiny footprint
+    if (mt_rand(1, 100) === 1 && is_dir($rl_dir)) {
+        $cutoff = time() - 300;
+        foreach (glob($rl_dir . '*.json') ?: [] as $old_f) {
+            if (@filemtime($old_f) < $cutoff) {
+                @unlink($old_f);
+            }
+        }
+    }
+    $rl_file = $rl_dir . hash('sha256', $ip) . '.json';
+    $now = time();
+    $window = 60; // seconds
+    $bucket = ['ts' => $now, 'total' => 0, 'pv' => 0];
+    $fp = @fopen($rl_file, 'c+');
+    if ($fp) {
+        if (@flock($fp, LOCK_EX)) {
+            $content = stream_get_contents($fp);
+            $decoded = $content ? json_decode($content, true) : null;
+            if (is_array($decoded) && isset($decoded['ts']) && ($now - (int) $decoded['ts']) < $window) {
+                $bucket = $decoded;
+            }
+            $bucket['total'] = (int) ($bucket['total'] ?? 0) + 1;
+            if ($event_name === 'page_view') {
+                $bucket['pv'] = (int) ($bucket['pv'] ?? 0) + 1;
+            }
+            $blocked = ($bucket['total'] > 60) || ($event_name === 'page_view' && $bucket['pv'] > 25);
+            ftruncate($fp, 0);
+            rewind($fp);
+            fwrite($fp, json_encode($bucket));
+            fflush($fp);
+            @flock($fp, LOCK_UN);
+            fclose($fp);
+            if ($blocked) {
+                echo json_encode(['success' => true, 'skipped' => 'rate_limit']);
+                exit;
+            }
+        } else {
+            fclose($fp);
+        }
+    }
+}
 
 $raw_sid = trim((string) ($data['session_id'] ?? ''));
 $session_hash = ($raw_sid !== '')

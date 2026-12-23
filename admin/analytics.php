@@ -170,6 +170,7 @@ try {
             COUNT(DISTINCT session_hash) AS unique_sessions,
             SUM(event_name = 'booking_cta_click') AS booking_clicks,
             SUM(event_name = 'whatsapp_click' AND (wa_channel = 'sales' OR wa_channel IS NULL OR wa_channel = '')) AS wa_sales,
+            SUM(event_name = 'whatsapp_click' AND wa_channel = 'cs') AS wa_cs,
             SUM(event_name = 'lead_form_submit') AS lead_submits,
             SUM(event_name = 'homepage_search') AS searches
          FROM analytics_events {$where_date_sql}
@@ -1455,6 +1456,7 @@ $build_filter_url = static function (array $overrides = []) use ($range, $channe
                                 <th class="an-th-num">Sesi Unik</th>
                                 <th class="an-th-num">Booking</th>
                                 <th class="an-th-num">WA Sales</th>
+                                <th class="an-th-num">WA CS</th>
                                 <th class="an-th-num">Lead Form</th>
                                 <th class="an-th-num">Search</th>
                                 <th class="an-th-num">Conv. Rate</th>
@@ -1463,7 +1465,7 @@ $build_filter_url = static function (array $overrides = []) use ($range, $channe
                         <tbody>
                             <?php if (empty($channel_rows)): ?>
                                 <tr>
-                                    <td colspan="9">
+                                    <td colspan="10">
                                         <div class="an-empty">
                                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
                                             <p>Belum ada data event pada periode ini. Buka halaman website untuk mulai merekam kunjungan.</p>
@@ -1478,6 +1480,7 @@ $build_filter_url = static function (array $overrides = []) use ($range, $channe
                                     $us = (int) $cr['unique_sessions'];
                                     $bk = (int) $cr['booking_clicks'];
                                     $wa = (int) $cr['wa_sales'];
+                                    $wcs = (int) ($cr['wa_cs'] ?? 0);
                                     $ld = (int) $cr['lead_submits'];
                                     $sr = (int) $cr['searches'];
                                     $share = $total_channel_views > 0 ? round(($pv / $total_channel_views) * 100, 1) : 0;
@@ -1505,6 +1508,7 @@ $build_filter_url = static function (array $overrides = []) use ($range, $channe
                                         <td class="an-td-num"><?php echo number_format($us); ?></td>
                                         <td class="an-td-num" style="color: #c2410c; font-weight: 600;"><?php echo number_format($bk); ?></td>
                                         <td class="an-td-num" style="color: #047857; font-weight: 600;"><?php echo number_format($wa); ?></td>
+                                        <td class="an-td-num" style="color: #64748b;"><?php echo number_format($wcs); ?></td>
                                         <td class="an-td-num" style="color: #1d4ed8; font-weight: 600;"><?php echo number_format($ld); ?></td>
                                         <td class="an-td-num"><?php echo number_format($sr); ?></td>
                                         <td class="an-td-num">
